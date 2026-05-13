@@ -1,36 +1,97 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+## IT Ticket Platform
 
-## Getting Started
+This project is being rebuilt as a Docker-based IT service management foundation.
 
-First, run the development server:
+Current stack:
+
+- Next.js 16
+- PostgreSQL
+- Prisma
+- Docker Compose
+
+## Quick Start With Docker
+
+Run this from the repository root:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Services:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- app: `http://localhost:2000`
+- postgres: `localhost:5432`
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+For local network access, open the app from:
 
-## Learn More
+- `http://<server-ip>:2000`
 
-To learn more about Next.js, take a look at the following resources:
+The Docker setup runs the production server on `0.0.0.0`, and auth uses the incoming host instead of a
+hardcoded LAN IP. This means the app can continue working even if the machine's LAN IP changes, as long as
+clients use the current IP address.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The application container automatically runs:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. `npm run db:generate`
+2. `npm run db:push`
+3. `npm run db:seed`
+4. `npm run build`
+5. `npm run start -- --hostname 0.0.0.0 --port 3000`
 
-## Deploy on Vercel
+## Local Commands
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Inside `iticket-app`:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm install
+npm run db:generate
+npm run db:push
+npm run db:seed
+npm run dev
+```
+
+## Environment Files
+
+- `.env.local`: local host development
+- `.env.docker`: Docker development
+
+### Email Notifications
+
+Ticket creation can send a simple notification email to the currently assigned user.
+
+Set these variables in `.env.local` or `.env.docker`:
+
+```env
+SMTP_HOST="smtp.company.local"
+SMTP_PORT="587"
+SMTP_SECURE="false"
+SMTP_USER="noreply@company.local"
+SMTP_PASS="your-password"
+MAIL_FROM="IT Ticket <noreply@company.local>"
+```
+
+If these values are empty, the app skips email sending and continues normally.
+
+### Authentication
+
+The current app uses the built-in NextAuth credentials flow.
+
+Notes for Docker network access:
+
+- Do not hardcode `NEXTAUTH_URL` to a specific LAN IP in `.env.docker`
+- The container should infer the active host from the incoming request
+- If another device on the network still cannot connect, check the host machine firewall for port `2000`
+
+## Current Product Direction
+
+- Docker-first development
+- PostgreSQL-backed dashboard
+- Prisma data model for departments, users, tickets, priorities and statuses
+- seed data for a working operational overview
+
+## Next Planned Features
+
+- ticket creation flow
+- asset and device inventory
+- SLA automation
+- reporting and executive dashboards

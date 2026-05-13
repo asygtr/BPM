@@ -1,0 +1,995 @@
+"use client";
+
+import { useActionState, useEffect, useState } from "react";
+import { AssessmentAnswerType, AssessmentStatus, TicketStatus } from "@prisma/client";
+import { CheckCircle, RotateCcw, XCircle } from "lucide-react";
+import {
+  addTicketUpdateAction,
+  addTicketUpdateFormAction,
+  assignUnitQueueTicketFormAction,
+  claimUnitQueueTicketAction,
+  delegateTicketToUnitsAction,
+  deleteTicketUpdateAction,
+  approveTicketFormAction,
+  rejectTicketFormAction,
+  releaseUnitQueueTicketAction,
+  reopenTicketByRequesterFormAction,
+  submitAssessmentAnswersAction,
+  type TicketActionState,
+  updateTicketUpdateAction,
+  updateTicketStatusByItFormAction,
+} from "@/app/actions/tickets";
+import type { TicketOperationOption } from "@/lib/ticket-operation-options";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+
+const initialActionState: TicketActionState = { status: "idle" };
+
+type AssessmentQuestionConfig = {
+  key: string;
+  label?: string;
+  type?: "boolean" | "text" | "textarea" | "number" | "select" | "json";
+  placeholder?: string;
+  required?: boolean;
+  options?: Array<{
+    label: string;
+    value: string;
+  }>;
+};
+
+type AssessmentAnswerView = {
+  id: string;
+  questionKey: string;
+  answerType: AssessmentAnswerType;
+  valueBoolean?: boolean | null;
+  valueText?: string | null;
+  valueNumber?: string | null;
+  valueJson?: unknown;
+  answeredAt?: string | null;
+};
+
+type AssessmentView = {
+  id: string;
+  assessmentKey: string;
+  title: string;
+  status: AssessmentStatus;
+  canSubmit?: boolean;
+  configJson?: unknown;
+  answers: AssessmentAnswerView[];
+};
+
+export function TicketApprovalForm({ ticketId }: { ticketId: string }) {
+  return (
+    <Card className="surface-1 border-border/70 shadow-[var(--shadow-sm)]">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-lg">Onay işlemi</CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-4 lg:grid-cols-2">
+        <form action={approveTicketFormAction} className="interactive-panel rounded-[var(--radius-lg)] border border-emerald-700/12 bg-emerald-700/10 p-5">
+          <input type="hidden" name="ticketId" value={ticketId} />
+          <p className="text-sm font-medium text-foreground">Talebi onayla</p>
+          <p className="mt-1 text-sm text-muted-foreground">Kayıt bir sonraki aşamaya geçsin.</p>
+          <div className="mt-4 flex justify-end">
+            <Button type="submit" className="gap-2">
+              <CheckCircle className="h-4 w-4" />
+              Onayla
+            </Button>
+          </div>
+        </form>
+
+        <form action={rejectTicketFormAction} className="interactive-panel space-y-3 rounded-[var(--radius-lg)] border border-rose-700/12 bg-rose-600/10 p-5">
+          <input type="hidden" name="ticketId" value={ticketId} />
+          <div>
+            <p className="text-sm font-medium text-foreground">Talebi reddet</p>
+            <p className="mt-1 text-sm text-muted-foreground">Kısa ve net bir red nedeni yazın.</p>
+          </div>
+          <Textarea
+            name="rejectReason"
+            rows={4}
+            required
+            placeholder="Örn: Bu talep için önce eksik evrak tamamlanmalı."
+            className="w-full"
+          />
+          <div className="flex justify-end">
+            <Button variant="outline" type="submit" className="gap-2 text-rose-600 hover:text-rose-600">
+              <XCircle className="h-4 w-4" />
+              Reddet
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function TicketOperationForm({
+  ticketId,
+  status,
+  operationOptions,
+}: {
+  ticketId: string;
+  status: TicketStatus;
+  operationOptions: TicketOperationOption[];
+}) {
+  const canTakeInProgress =
+    status === "APPROVED" || status === "NEW" || status === "WAITING" || status === "CLOSED";
+  const canWait = status === "APPROVED" || status === "NEW" || status === "IN_PROGRESS";
+  const canResolve = status === "IN_PROGRESS" || status === "WAITING";
+  const canClose = status === "RESOLVED" || status === "WAITING" || status === "IN_PROGRESS";
+  const showWorklogTools = status === "IN_PROGRESS" || status === "WAITING";
+
+  return (
+    <Card className="surface-1 border-border/70 shadow-[var(--shadow-sm)]">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-lg">İşlem akışı</CardTitle>
+        <p className="text-sm text-muted-foreground">
+          Önce yapılan işi güncelleyin. Çözüm tamamlandıysa kaydı "tamamlandı" durumuna alın; kesin kapanış ayrı adımdır.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {canTakeInProgress ? (
+          <form action={updateTicketStatusByItFormAction} className="interactive-panel rounded-[var(--radius-lg)] border border-border/70 bg-[hsl(var(--surface-2))] p-5">
+            <input type="hidden" name="ticketId" value={ticketId} />
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  {status === "CLOSED" ? "Talebi yeniden aç" : "Talebi işleme al"}
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {status === "CLOSED"
+                    ? "Kayıt tekrar aktif iş akışına dönsün."
+                    : "İşlem tipi ve güncellemeler için kaydı aktif çalışma alanına taşı."}
+                </p>
+              </div>
+              <Button type="submit" name="nextStatus" value="IN_PROGRESS" variant={status === "CLOSED" ? "outline" : "default"}>
+                {status === "CLOSED" ? "Geri aç" : "İşleme al"}
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
+        {showWorklogTools ? <TicketWorklogComposer ticketId={ticketId} canWait={canWait} canResolve={canResolve} operationOptions={operationOptions} /> : null}
+
+        {canClose ? (
+          <form action={updateTicketStatusByItFormAction} className="flex justify-end">
+            <input type="hidden" name="ticketId" value={ticketId} />
+            <Button type="submit" name="nextStatus" value="CLOSED" variant="secondary">
+              Talebi kapat
+            </Button>
+          </form>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function TicketOwnershipActions({
+  ticketId,
+  canClaim,
+  canRelease,
+  canAssign,
+  ownershipCooldownActive,
+  ownershipCooldownMessage,
+  variant = "card",
+  assignableMembers = [],
+}: {
+  ticketId: string;
+  canClaim?: boolean;
+  canRelease?: boolean;
+  canAssign?: boolean;
+  ownershipCooldownActive?: boolean;
+  ownershipCooldownMessage?: string | null;
+  variant?: "card" | "embedded";
+  assignableMembers?: Array<{ id: string; fullName: string }>;
+}) {
+  if (!canClaim && !canRelease && !canAssign) {
+    return null;
+  }
+
+  const [claimState, claimAction] = useActionState(claimUnitQueueTicketAction, initialActionState);
+  const [releaseState, releaseAction] = useActionState(releaseUnitQueueTicketAction, initialActionState);
+  const ownershipActionMessage = claimState.status !== "idle" ? claimState : releaseState;
+  const isEmbedded = variant === "embedded";
+
+  const content = (
+    <div className={isEmbedded ? "grid gap-4 xl:grid-cols-2" : "space-y-4"}>
+      <div className={isEmbedded ? "rounded-[var(--radius-lg)] border border-border/70 bg-card/80 p-5 shadow-[var(--shadow-xs)]" : ""}>
+        <div className="space-y-4">
+          <div>
+            <p className="text-lg font-semibold text-foreground">İş sahipliği</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Sahiplenme ve listeye geri bırakma işlemlerini buradan yönetin.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {canClaim ? (
+              <form action={claimAction}>
+                <input type="hidden" name="ticketId" value={ticketId} />
+                <Button type="submit" disabled={ownershipCooldownActive}>
+                  Sahiplen
+                </Button>
+              </form>
+            ) : null}
+
+            {canRelease ? (
+              <form action={releaseAction}>
+                <input type="hidden" name="ticketId" value={ticketId} />
+                <Button type="submit" variant="outline" disabled={ownershipCooldownActive}>
+                  Listeye geri bırak
+                </Button>
+              </form>
+            ) : null}
+          </div>
+
+          {canClaim ? (
+            <p className="text-sm text-muted-foreground">
+              Sahiplendiğinizde kayıt çalışma listenize geçer.
+            </p>
+          ) : null}
+
+          {canRelease ? (
+            <p className="text-sm text-muted-foreground">
+              Listeye geri bıraktığınızda kayıt tekrar birim kuyruğuna döner.
+            </p>
+          ) : null}
+
+          {ownershipCooldownMessage ? (
+            <p className="text-sm text-amber-700 dark:text-amber-300">{ownershipCooldownMessage}</p>
+          ) : null}
+
+          <FormStateMessage state={ownershipActionMessage} />
+        </div>
+      </div>
+
+      {canAssign && assignableMembers.length > 0 ? (
+        <form action={assignUnitQueueTicketFormAction} className={isEmbedded ? "rounded-[var(--radius-lg)] border border-border/70 bg-card/80 p-5 shadow-[var(--shadow-xs)]" : "interactive-panel rounded-[var(--radius-lg)] border border-border/70 bg-[hsl(var(--surface-2))] p-5"}>
+          <input type="hidden" name="ticketId" value={ticketId} />
+          <div className="space-y-3">
+            <div>
+              <p className="text-lg font-semibold text-foreground">Personele yönlendir</p>
+              <p className="mt-1 text-sm text-muted-foreground">Bu kaydı doğrudan ilgili personelin çalışma listesine aktarın.</p>
+            </div>
+            <div className="flex flex-col gap-3 md:flex-row md:items-center">
+              <Select name="assigneeId" defaultValue="" className="min-w-0 flex-1">
+                <option value="" disabled>Personel seçin</option>
+                {assignableMembers.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.fullName}
+                  </option>
+                ))}
+              </Select>
+              <Button type="submit">Yönlendir</Button>
+            </div>
+          </div>
+        </form>
+      ) : null}
+    </div>
+  );
+
+  if (isEmbedded) {
+    return content;
+  }
+
+  return (
+    <Card className="surface-1 border-border/70 shadow-[var(--shadow-sm)]">
+      <CardContent className="pt-6">{content}</CardContent>
+    </Card>
+  );
+}
+
+export function TicketUnitDelegationForm({
+  ticketId,
+  canDelegate,
+  availableUnits = [],
+}: {
+  ticketId: string;
+  canDelegate?: boolean;
+  availableUnits?: Array<{ id: string; name: string }>;
+}) {
+  const [state, action] = useActionState(delegateTicketToUnitsAction, initialActionState);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [draftUnitId, setDraftUnitId] = useState("");
+  const [draftNote, setDraftNote] = useState("");
+  const [entries, setEntries] = useState<Array<{ unitId: string; note: string }>>([]);
+  const [builderError, setBuilderError] = useState("");
+
+  if (!canDelegate || availableUnits.length === 0) {
+    return null;
+  }
+
+  useEffect(() => {
+    if (state.status === "success") {
+      queueMicrotask(() => {
+        setBuilderOpen(false);
+        setDraftUnitId("");
+        setDraftNote("");
+        setEntries([]);
+        setBuilderError("");
+      });
+    }
+  }, [state.status]);
+
+  const selectedUnitIds = new Set(entries.map((entry) => entry.unitId));
+  const selectableUnits = availableUnits.filter((unit) => !selectedUnitIds.has(unit.id) || unit.id === draftUnitId);
+
+  function handleSaveDraft() {
+    const unitId = draftUnitId.trim();
+    const note = draftNote.trim();
+
+    if (!unitId) {
+      setBuilderError("Alt talep icin once birim secin.");
+      return;
+    }
+
+    if (!note) {
+      setBuilderError("Secilen birim icin aciklama girin.");
+      return;
+    }
+
+    if (entries.some((entry) => entry.unitId === unitId)) {
+      setBuilderError("Ayni birim icin ikinci kez alt talep eklenemez.");
+      return;
+    }
+
+    setEntries((current) => [...current, { unitId, note }]);
+    setDraftUnitId("");
+    setDraftNote("");
+    setBuilderError("");
+  }
+
+  function handleRemoveEntry(unitId: string) {
+    setEntries((current) => current.filter((entry) => entry.unitId !== unitId));
+    setBuilderError("");
+  }
+
+  return (
+    <Card className="surface-1 border-border/70 shadow-[var(--shadow-sm)]">
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <CardTitle className="text-lg">Alt talep yönetimi</CardTitle>
+          <Button type="button" onClick={() => setBuilderOpen((current) => !current)}>
+            {builderOpen ? "İptal et" : "Alt talep oluştur"}
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {!builderOpen ? (
+          <p className="text-sm text-muted-foreground">
+            İhtiyaç duyduğunuz birimler için ayrı alt talepler hazırlayıp tek seferde ilgili kuyruklara gönderebilirsiniz.
+          </p>
+        ) : null}
+
+        {builderOpen ? (
+        <form action={action} className="space-y-4">
+          <input type="hidden" name="ticketId" value={ticketId} />
+          <div className="space-y-4 rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4 shadow-[var(--shadow-xs)]">
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">Yeni alt talep</p>
+              <p className="text-sm text-muted-foreground">Birim secin, yapilacak isi aciklayin ve kaydederek listeye ekleyin.</p>
+            </div>
+            <div className="grid gap-3 lg:grid-cols-[240px_minmax(0,1fr)]">
+              <div className="space-y-2">
+                <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Birim</label>
+                <Select value={draftUnitId} onChange={(event) => {
+                  setDraftUnitId(event.target.value);
+                  setBuilderError("");
+                }}>
+                  <option value="">Birim secin</option>
+                  {selectableUnits.map((unit) => (
+                    <option key={unit.id} value={unit.id}>
+                      {unit.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Açıklama</label>
+                <Textarea
+                  value={draftNote}
+                  onChange={(event) => {
+                    setDraftNote(event.target.value);
+                    setBuilderError("");
+                  }}
+                  rows={4}
+                  placeholder="Bu birimin yapmasi gereken isi, beklenen ciktisini ve varsa kritik bilgileri yazin."
+                  className="w-full"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" onClick={handleSaveDraft}>
+                Kaydet
+              </Button>
+            </div>
+            {builderError ? <p className="text-sm text-rose-600">{builderError}</p> : null}
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-medium text-foreground">Hazırlanan alt talepler</p>
+              <span className="text-xs text-muted-foreground">{entries.length} birim eklendi</span>
+            </div>
+            {entries.length === 0 ? (
+              <div className="rounded-[var(--radius-lg)] border border-dashed border-border/70 bg-background/60 px-4 py-5 text-sm text-muted-foreground">
+                Henuz kaydedilmis alt talep yok. Birim secip aciklama yazarak listeye ekleyin.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {entries.map((entry) => {
+                  const unit = availableUnits.find((item) => item.id === entry.unitId);
+                  return (
+                    <div key={entry.unitId} className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4 shadow-[var(--shadow-xs)]">
+                      <input type="hidden" name="delegateUnitIds" value={entry.unitId} />
+                      <input type="hidden" name="delegationNotes" value={entry.note} />
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-2">
+                          <p className="text-sm font-medium text-foreground">{unit?.name ?? "Secilen birim"}</p>
+                          <p className="whitespace-pre-wrap text-sm text-muted-foreground">{entry.note}</p>
+                        </div>
+                        <Button type="button" variant="outline" onClick={() => handleRemoveEntry(entry.unitId)}>
+                          Kaldır
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end">
+            <Button type="submit" disabled={entries.length === 0}>Alt talepleri gönder</Button>
+          </div>
+          <FormStateMessage state={state} />
+        </form>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function TicketWorklogComposer({
+  ticketId,
+  canWait,
+  canResolve,
+  operationOptions,
+}: {
+  ticketId: string;
+  canWait: boolean;
+  canResolve: boolean;
+  operationOptions: TicketOperationOption[];
+}) {
+  const [updateState, updateAction] = useActionState(addTicketUpdateAction, initialActionState);
+  const [operationType, setOperationType] = useState("");
+  const [actionNote, setActionNote] = useState("");
+  const trimmedNote = actionNote.trim();
+  const canSubmitUpdate = Boolean(operationType && trimmedNote);
+  const canSubmitResolve = Boolean(operationType && trimmedNote);
+
+  useEffect(() => {
+    if (updateState.status === "success") {
+      queueMicrotask(() => {
+        setOperationType("");
+        setActionNote("");
+      });
+    }
+  }, [updateState.status]);
+
+  return (
+    <div className="space-y-4 rounded-[var(--radius-lg)] border border-border/70 bg-[hsl(var(--surface-2))] p-5 shadow-[var(--shadow-xs)]">
+      <div className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 px-4 py-3 shadow-[var(--shadow-xs)]">
+        <p className="text-sm font-medium text-foreground">Güncelleme ve durum adımı</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          "Güncellemeyi ekle" yalnızca iş notu düşer. "Çözümü tamamlandı olarak işaretle" kaydı kapanış öncesi çözülmüş duruma taşır.
+        </p>
+      </div>
+
+      <div className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4 shadow-[var(--shadow-xs)]">
+        <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+          İşlem tipi
+        </label>
+        <Select name="operationType" value={operationType} onChange={(event) => setOperationType(event.target.value)} className="mt-2">
+          <option value="">İşlem seçin</option>
+          {operationOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      </div>
+
+      {operationType ? (
+        <div className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4 shadow-[var(--shadow-xs)]">
+          <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            Çalışma notu
+          </label>
+          <Textarea
+            name="actionNote"
+            rows={5}
+            value={actionNote}
+            onChange={(event) => setActionNote(event.target.value)}
+            placeholder="Örn: Kullanıcı ile görüşüldü, uzak bağlantı kuruldu, ayarlar düzeltildi ve kullanıcıdan teyit bekleniyor."
+            className="mt-2 w-full"
+          />
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap justify-end gap-2">
+        {canWait ? (
+          <form action={updateTicketStatusByItFormAction}>
+            <input type="hidden" name="ticketId" value={ticketId} />
+            <input type="hidden" name="nextStatus" value="WAITING" />
+            <input type="hidden" name="operationType" value={operationType} />
+            <input type="hidden" name="actionNote" value={actionNote} />
+            <Button type="submit" variant="outline">
+              Beklemeye al
+            </Button>
+          </form>
+        ) : null}
+
+        {canSubmitUpdate ? (
+          <form action={updateAction}>
+            <input type="hidden" name="ticketId" value={ticketId} />
+            <input type="hidden" name="operationType" value={operationType} />
+            <input type="hidden" name="note" value={actionNote} />
+            <input type="hidden" name="visibility" value="internal" />
+            <Button type="submit" variant="outline">
+              Güncelleme ekle
+            </Button>
+          </form>
+        ) : null}
+
+        {canResolve ? (
+          <form action={updateTicketStatusByItFormAction}>
+            <input type="hidden" name="ticketId" value={ticketId} />
+            <input type="hidden" name="nextStatus" value="RESOLVED" />
+            <input type="hidden" name="operationType" value={operationType} />
+            <input type="hidden" name="actionNote" value={actionNote} />
+            <Button
+              type="submit"
+              className="border-emerald-300 bg-emerald-200 text-emerald-950 hover:bg-emerald-300 dark:border-emerald-700/15 dark:bg-emerald-700 dark:text-white dark:hover:bg-emerald-800"
+              disabled={!canSubmitResolve}
+            >
+              Çözümü tamamlandı olarak işaretle
+            </Button>
+          </form>
+        ) : null}
+      </div>
+
+      <FormStateMessage state={updateState} />
+    </div>
+  );
+}
+
+export function TicketUpdateForm({
+  ticketId,
+  defaultVisibility = "internal",
+  title = "Yeni güncelleme",
+  description,
+}: {
+  ticketId: string;
+  defaultVisibility?: "internal" | "public";
+  title?: string;
+  description?: string;
+}) {
+  return (
+    <Card className="surface-1 border-border/70 shadow-[var(--shadow-sm)]">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-lg">{title}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form action={addTicketUpdateFormAction} className="space-y-4">
+          <input type="hidden" name="ticketId" value={ticketId} />
+          <div className="rounded-[var(--radius-lg)] border border-border/70 bg-[hsl(var(--surface-2))] p-4 shadow-[var(--shadow-xs)]">
+            <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Güncelleme görünürlüğü
+            </label>
+            <Select
+              name="visibility"
+              defaultValue={defaultVisibility}
+              className="mt-2"
+            >
+              <option value="internal">İç not</option>
+              <option value="public">Kullanıcıya açık bilgi</option>
+            </Select>
+          </div>
+          {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+          <div className="rounded-[var(--radius-lg)] border border-border/70 bg-[hsl(var(--surface-2))] p-4 shadow-[var(--shadow-xs)]">
+            <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Güncelleme metni
+            </label>
+            <Textarea
+              name="note"
+              rows={7}
+              required
+              placeholder="Örn: Sorun yeniden oluşturuldu, loglar incelendi, bir sonraki adım planlandı."
+              className="mt-2 w-full"
+            />
+          </div>
+          <div className="flex justify-end">
+            <Button type="submit">Güncelleme ekle</Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function RequesterTicketActions({
+  ticketId,
+  canReopen,
+}: {
+  ticketId: string;
+  canReopen?: boolean;
+}) {
+  return (
+    <Card className="border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-lg">İşlemler</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {canReopen ? (
+          <form action={reopenTicketByRequesterFormAction} className="interactive-panel space-y-3 rounded-[var(--radius-lg)] border border-border/70 bg-background/80 p-5">
+            <input type="hidden" name="ticketId" value={ticketId} />
+            <div>
+              <p className="text-sm font-medium text-foreground">Talebi yeniden aç</p>
+              <p className="mt-1 text-sm text-muted-foreground">Kapalı talebi tekrar işleme döndürür.</p>
+            </div>
+            <Textarea
+              name="actionNote"
+              rows={4}
+              placeholder="Örn: Sorun devam ediyor, tekrar kontrol edilmesi gerekiyor."
+              className="w-full"
+            />
+            <div className="flex justify-end">
+              <Button type="submit" variant="outline" className="gap-2">
+                <RotateCcw className="h-4 w-4" />
+                Geri aç
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
+        <TicketUpdateForm
+          ticketId={ticketId}
+          defaultVisibility="public"
+          title="Yeni not ekle"
+          description="Bu not talep geçmişinde görünür."
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+export function AssessmentResponseForm({
+  assessment,
+}: {
+  assessment: AssessmentView;
+}) {
+  const [state, action] = useActionState(submitAssessmentAnswersAction, initialActionState);
+
+  const questions = getAssessmentQuestions(assessment);
+  const answersByKey = new Map(assessment.answers.map((answer) => [answer.questionKey, answer]));
+
+  return (
+    <form action={action} className="space-y-4 rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4 shadow-[var(--shadow-xs)]">
+      <input type="hidden" name="assessmentId" value={assessment.id} />
+      {questions.map((question) => {
+        const existingAnswer = answersByKey.get(question.key);
+        return (
+          <div key={question.key} className="space-y-2">
+            <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              {question.label ?? humanizeAssessmentKey(question.key)}
+            </label>
+            <AssessmentQuestionInput question={question} answer={existingAnswer} />
+          </div>
+        );
+      })}
+      <div className="flex justify-end">
+        <Button type="submit" disabled={!assessment.canSubmit}>
+          Değerlendirmeyi tamamla
+        </Button>
+      </div>
+      <FormStateMessage state={state} />
+    </form>
+  );
+}
+
+function FormStateMessage({ state }: { state: TicketActionState }) {
+  if (state.status === "idle" || !state.message) {
+    return null;
+  }
+
+  return (
+    <p className={state.status === "error" ? "text-sm text-rose-600" : "text-sm text-emerald-700"}>
+      {state.message}
+    </p>
+  );
+}
+
+export function TicketHistoryItem({
+  update,
+}: {
+  update: {
+    id: string;
+    body: string;
+    authorName: string;
+    createdAt: string;
+    isInternal: boolean;
+    canManage?: boolean;
+  };
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [draft, setDraft] = useState(update.body);
+  const [updateState, updateAction] = useActionState(updateTicketUpdateAction, initialActionState);
+  const [deleteState, deleteAction] = useActionState(deleteTicketUpdateAction, initialActionState);
+
+  useEffect(() => {
+    if (updateState.status === "success") {
+      queueMicrotask(() => {
+        setIsEditing(false);
+      });
+    }
+  }, [updateState.status]);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setDraft(update.body);
+    });
+  }, [update.body]);
+
+  return (
+    <div className="interactive-panel rounded-2xl border border-border/70 bg-background/80 px-4 py-4 text-sm shadow-[var(--shadow-xs)]">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium text-foreground">{update.authorName}</span>
+        <span className="text-xs text-muted-foreground">{update.createdAt}</span>
+        <span className={update.isInternal ? "rounded-full border border-amber-700/12 bg-amber-600/12 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-200" : "rounded-full border border-sky-700/10 bg-sky-600/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-800 dark:text-sky-200"}>
+          {update.isInternal ? "İç not" : "Kullanıcıya açık"}
+        </span>
+      </div>
+
+      {isEditing ? (
+        <form action={updateAction} className="mt-3 space-y-3">
+          <input type="hidden" name="updateId" value={update.id} />
+          <Textarea
+            name="note"
+            rows={5}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            className="w-full"
+          />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => { setIsEditing(false); setDraft(update.body); }}>
+              Vazgeç
+            </Button>
+            <Button type="submit" disabled={!draft.trim()}>
+              Kaydet
+            </Button>
+          </div>
+          <FormStateMessage state={updateState} />
+        </form>
+      ) : (
+        <p className="mt-2 whitespace-pre-wrap text-foreground">{update.body}</p>
+      )}
+
+      {!isEditing && update.canManage ? (
+        <div className="mt-3 flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setIsEditing(true)}>
+            Düzenle
+          </Button>
+          <form
+            action={deleteAction}
+            onSubmit={(event) => {
+              if (!confirm("Bu güncellemeyi silmek istediğinize emin misiniz?")) {
+                event.preventDefault();
+              }
+            }}
+          >
+            <input type="hidden" name="updateId" value={update.id} />
+            <Button type="submit" variant="ghost" size="sm" className="text-rose-600 hover:text-rose-600">
+              Sil
+            </Button>
+          </form>
+        </div>
+      ) : null}
+
+      {!isEditing ? <FormStateMessage state={deleteState} /> : null}
+    </div>
+  );
+}
+
+function AssessmentQuestionInput({
+  question,
+  answer,
+}: {
+  question: AssessmentQuestionConfig;
+  answer?: AssessmentAnswerView;
+}) {
+  const fieldName = `answer:${question.key}`;
+  const defaultValue = getAssessmentAnswerValue(answer);
+
+  if (question.type === "boolean") {
+    return (
+      <Select name={fieldName} defaultValue={defaultValue} required={question.required}>
+        <option value="">Seçin</option>
+        <option value="true">Gerekli</option>
+        <option value="false">Gerekli değil</option>
+      </Select>
+    );
+  }
+
+  if (question.type === "select") {
+    return (
+      <Select name={fieldName} defaultValue={defaultValue} required={question.required}>
+        <option value="">Seçin</option>
+        {(question.options ?? []).map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+    );
+  }
+
+  if (question.type === "textarea" || question.type === "json") {
+    return (
+      <Textarea
+        name={fieldName}
+        rows={question.type === "json" ? 5 : 4}
+        required={question.required}
+        defaultValue={defaultValue}
+        placeholder={question.placeholder ?? (question.type === "json" ? "{\"key\": \"value\"}" : "")}
+        className="w-full"
+      />
+    );
+  }
+
+  if (question.type === "number") {
+    return (
+      <Input
+        type="number"
+        step="any"
+        name={fieldName}
+        required={question.required}
+        defaultValue={defaultValue}
+        placeholder={question.placeholder}
+      />
+    );
+  }
+
+  return (
+    <Input
+      type="text"
+      name={fieldName}
+      required={question.required}
+      defaultValue={defaultValue}
+      placeholder={question.placeholder}
+    />
+  );
+}
+
+function getAssessmentQuestions(assessment: AssessmentView): AssessmentQuestionConfig[] {
+  const config = assessment.configJson;
+  if (config && typeof config === "object" && !Array.isArray(config)) {
+    const candidate = (config as { questions?: unknown }).questions;
+    if (Array.isArray(candidate)) {
+      return candidate
+        .map((item) => normalizeAssessmentQuestion(item))
+        .filter((item): item is AssessmentQuestionConfig => Boolean(item?.key));
+    }
+  }
+
+  if (assessment.answers.length > 0) {
+    return assessment.answers.map((answer) => ({
+      key: answer.questionKey,
+      label: humanizeAssessmentKey(answer.questionKey),
+      type: inferQuestionType(answer.answerType),
+    }));
+  }
+
+  return [
+    {
+      key: "summary",
+      label: "Değerlendirme sonucu",
+      type: "textarea",
+      required: true,
+      placeholder: "Bu keşif çalışmasının sonucunu özetleyin.",
+    },
+  ];
+}
+
+function normalizeAssessmentQuestion(value: unknown): AssessmentQuestionConfig | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const key = typeof candidate.key === "string" ? candidate.key.trim() : "";
+  if (!key) {
+    return null;
+  }
+
+  const type = typeof candidate.type === "string" ? candidate.type : undefined;
+  const options = Array.isArray(candidate.options)
+    ? candidate.options
+        .map((option) => {
+          if (!option || typeof option !== "object" || Array.isArray(option)) {
+            return null;
+          }
+
+          const normalized = option as Record<string, unknown>;
+          if (typeof normalized.value !== "string" || typeof normalized.label !== "string") {
+            return null;
+          }
+
+          return {
+            value: normalized.value,
+            label: normalized.label,
+          };
+        })
+        .filter((option): option is { value: string; label: string } => Boolean(option))
+    : undefined;
+
+  return {
+    key,
+    label: typeof candidate.label === "string" ? candidate.label : humanizeAssessmentKey(key),
+    type: isAssessmentQuestionType(type) ? type : "text",
+    placeholder: typeof candidate.placeholder === "string" ? candidate.placeholder : undefined,
+    required: Boolean(candidate.required),
+    options,
+  };
+}
+
+function isAssessmentQuestionType(
+  value: string | undefined,
+): value is AssessmentQuestionConfig["type"] {
+  return value === "boolean" || value === "text" || value === "textarea" || value === "number" || value === "select" || value === "json";
+}
+
+function inferQuestionType(answerType: AssessmentAnswerType): AssessmentQuestionConfig["type"] {
+  if (answerType === AssessmentAnswerType.BOOLEAN) {
+    return "boolean";
+  }
+
+  if (answerType === AssessmentAnswerType.NUMBER) {
+    return "number";
+  }
+
+  if (answerType === AssessmentAnswerType.JSON) {
+    return "json";
+  }
+
+  return "text";
+}
+
+function getAssessmentAnswerValue(answer?: AssessmentAnswerView) {
+  if (!answer) {
+    return "";
+  }
+
+  if (answer.answerType === AssessmentAnswerType.BOOLEAN) {
+    return String(Boolean(answer.valueBoolean));
+  }
+
+  if (answer.answerType === AssessmentAnswerType.NUMBER) {
+    return answer.valueNumber ?? "";
+  }
+
+  if (answer.answerType === AssessmentAnswerType.JSON) {
+    return answer.valueJson ? JSON.stringify(answer.valueJson, null, 2) : "";
+  }
+
+  return answer.valueText ?? "";
+}
+
+function humanizeAssessmentKey(value: string) {
+  return value
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\w/, (letter) => letter.toLocaleUpperCase("tr-TR"));
+}
