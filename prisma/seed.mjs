@@ -5,7 +5,7 @@ import pg from "pg";
 import { randomBytes, scryptSync } from "node:crypto";
 
 const { Pool } = pg;
-const { PrismaClient, RequestClass } = prismaPkg;
+const { PrismaClient, RequestClass, ServiceTargetMetric, TicketPriority } = prismaPkg;
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -22,44 +22,44 @@ function hashPassword(password) {
 }
 
 const hardwareTemplates = [
-  ["pc-acilmiyor", "Bilgisayar acilmiyor"],
-  ["pc-yavas", "Bilgisayar yavas calisiyor"],
-  ["monitor-sorunu", "Monitor goruntu vermiyor"],
-  ["yazici-sorunu", "Yazici calismiyor"],
+  ["pc-acilmiyor", "Bilgisayar açılmıyor"],
+  ["pc-yavas", "Bilgisayar yavaş çalışıyor"],
+  ["monitor-sorunu", "Monitör görüntü vermiyor"],
+  ["yazici-sorunu", "Yazıcı çalışmıyor"],
   ["klavye-mouse", "Klavye veya mouse sorunu"],
   ["ag-baglantisi", "Kablolu veya kablosuz ağ sorunu"],
-  ["pc-degisim", "Bilgisayar degisim talebi"],
+  ["pc-degisim", "Bilgisayar değişim talebi"],
   ["yeni-ekipman", "Yeni ekipman talebi"],
-  ["kirtasiye-talebi", "Kirtasiye ve sarf malzeme talebi"],
+  ["kirtasiye-talebi", "Kırtasiye ve sarf malzeme talebi"],
   ["evrak-teslim", "Evrak teslim veya imza takibi"],
-  ["servis-teslimi", "Kargo, servis veya teslim alimi"],
-  ["zimmet-teslim", "Zimmet, ekipman veya demirbas teslimi"],
-  ["ofis-tasima", "Ofis ici tasima ve yer degisikligi"],
-  ["toplanti-hazirlik", "Toplanti odasi ve etkinlik hazirligi"],
-  ["bakim-destek", "Saha bakim veya fiziksel destek gorevi"],
-  ["hardware-diger", "Diger fiziksel operasyonlar"],
+  ["servis-teslimi", "Kargo, servis veya teslim alımı"],
+  ["zimmet-teslim", "Zimmet, ekipman veya demirbaş teslimi"],
+  ["ofis-tasima", "Ofis içi taşıma ve yer değişikliği"],
+  ["toplanti-hazirlik", "Toplantı odası ve etkinlik hazırlığı"],
+  ["bakim-destek", "Saha bakım veya fiziksel destek görevi"],
+  ["hardware-diger", "Diğer fiziksel operasyonlar"],
 ];
 
 const softwareTemplates = [
   ["outlook", "Outlook sorunu"],
-  ["office", "Office uygulamasi sorunu"],
-  ["erp", "ERP uygulamasi sorunu"],
+  ["office", "Office uygulaması sorunu"],
+  ["erp", "ERP uygulaması sorunu"],
   ["vpn", "VPN bağlantısı sorunu"],
-  ["yetki", "Yetki veya erisim talebi"],
+  ["yetki", "Yetki veya erişim talebi"],
   ["kurulum", "Program kurulum talebi"],
-  ["dosya-erisimi", "Dosya veya klasor erisimi sorunu"],
+  ["dosya-erisimi", "Dosya veya klasör erişimi sorunu"],
   ["ek-lisans", "Ek lisans veya abonelik talebi"],
-  ["saha-kurulum", "Saha kurulum veya yerinde destek gorevi"],
+  ["saha-kurulum", "Saha kurulum veya yerinde destek görevi"],
   ["envanter-guncelleme", "Envanter veya takip görevi"],
-  ["banka-isleri", "Banka islemleri ve odeme evraki"],
-  ["satin-alma", "Satin alma ve teklif toplama talebi"],
-  ["fatura-masraf", "Fatura, masraf veya odeme formu islemi"],
-  ["ik-evraki", "IK evraki ve personel sureci talebi"],
+  ["banka-isleri", "Banka işlemleri ve ödeme evrakı"],
+  ["satin-alma", "Satın alma ve teklif toplama talebi"],
+  ["fatura-masraf", "Fatura, masraf veya ödeme formu işlemi"],
+  ["ik-evraki", "İK evrakı ve personel süreci talebi"],
   ["seyahat-organizasyon", "Seyahat, rezervasyon ve organizasyon talebi"],
   ["izin-talebi", "İzin talebi"],
-  ["raporlama-destek", "Raporlama, veri hazirlama ve listeleme gorevi"],
-  ["sozlesme-yazi", "Sozlesme, resmi yazi veya dokuman hazirligi"],
-  ["software-diger", "Diger idari ve dijital hizmetler"],
+  ["raporlama-destek", "Raporlama, veri hazırlama ve listeleme görevi"],
+  ["sozlesme-yazi", "Sözleşme, resmî yazı veya doküman hazırlığı"],
+  ["software-diger", "Diğer idari ve dijital hizmetler"],
 ];
 
 async function upsertIssueTemplates(groupId, templates) {
@@ -126,6 +126,131 @@ const defaultOperationTypes = [
   { code: "awaiting_user", label: "Kullanıcı geri dönüşü bekleniyor", allowedNextStatus: "WAITING", requiresNote: true, sortOrder: 60 },
   { code: "reopened_followup", label: "Ek takip için yeniden açıldı", allowedNextStatus: "IN_PROGRESS", requiresNote: false, sortOrder: 70 },
 ];
+
+const defaultServiceTargetPolicies = [
+  {
+    name: "Acil arızalar - ilk müdahale",
+    description: "Acil arıza kayıtlarında hızlı ilk değerlendirme hedefi",
+    requestClass: RequestClass.INCIDENT,
+    priority: TicketPriority.URGENT,
+    metric: ServiceTargetMetric.FIRST_RESPONSE,
+    targetMinutes: 15,
+    warningMinutes: 5,
+    sortOrder: 10,
+  },
+  {
+    name: "Acil arızalar - tamamlama",
+    description: "Acil arıza kayıtlarının sonuçlandırma hedefi",
+    requestClass: RequestClass.INCIDENT,
+    priority: TicketPriority.URGENT,
+    metric: ServiceTargetMetric.RESOLUTION,
+    targetMinutes: 120,
+    warningMinutes: 30,
+    sortOrder: 20,
+  },
+  {
+    name: "Yüksek öncelikli arızalar - ilk müdahale",
+    requestClass: RequestClass.INCIDENT,
+    priority: TicketPriority.HIGH,
+    metric: ServiceTargetMetric.FIRST_RESPONSE,
+    targetMinutes: 30,
+    warningMinutes: 10,
+    sortOrder: 30,
+  },
+  {
+    name: "Yüksek öncelikli arızalar - tamamlama",
+    requestClass: RequestClass.INCIDENT,
+    priority: TicketPriority.HIGH,
+    metric: ServiceTargetMetric.RESOLUTION,
+    targetMinutes: 240,
+    warningMinutes: 60,
+    sortOrder: 40,
+  },
+  {
+    name: "Standart arızalar - ilk müdahale",
+    requestClass: RequestClass.INCIDENT,
+    metric: ServiceTargetMetric.FIRST_RESPONSE,
+    targetMinutes: 60,
+    warningMinutes: 15,
+    sortOrder: 50,
+  },
+  {
+    name: "Standart arızalar - tamamlama",
+    requestClass: RequestClass.INCIDENT,
+    metric: ServiceTargetMetric.RESOLUTION,
+    targetMinutes: 480,
+    warningMinutes: 120,
+    sortOrder: 60,
+  },
+  {
+    name: "Standart istekler - ilk müdahale",
+    requestClass: RequestClass.REQUEST,
+    metric: ServiceTargetMetric.FIRST_RESPONSE,
+    targetMinutes: 240,
+    warningMinutes: 60,
+    sortOrder: 70,
+  },
+  {
+    name: "Standart istekler - tamamlama",
+    requestClass: RequestClass.REQUEST,
+    metric: ServiceTargetMetric.RESOLUTION,
+    targetMinutes: 1440,
+    warningMinutes: 240,
+    sortOrder: 80,
+  },
+  {
+    name: "Standart görevler - ilk müdahale",
+    requestClass: RequestClass.TASK,
+    metric: ServiceTargetMetric.FIRST_RESPONSE,
+    targetMinutes: 240,
+    warningMinutes: 60,
+    sortOrder: 90,
+  },
+  {
+    name: "Standart görevler - tamamlama",
+    requestClass: RequestClass.TASK,
+    metric: ServiceTargetMetric.RESOLUTION,
+    targetMinutes: 1440,
+    warningMinutes: 240,
+    sortOrder: 100,
+  },
+];
+
+async function upsertServiceTargetPolicy(policy) {
+  const existing = await prisma.serviceTargetPolicy.findFirst({
+    where: { name: policy.name },
+    select: { id: true },
+  });
+
+  const data = {
+    description: policy.description ?? null,
+    unitId: policy.unitId ?? null,
+    issueTemplateId: policy.issueTemplateId ?? null,
+    requestClass: policy.requestClass ?? null,
+    priority: policy.priority ?? null,
+    metric: policy.metric,
+    targetMinutes: policy.targetMinutes,
+    warningMinutes: policy.warningMinutes ?? null,
+    pauseOnWaiting: policy.pauseOnWaiting ?? true,
+    isActive: policy.isActive ?? true,
+    sortOrder: policy.sortOrder ?? 0,
+  };
+
+  if (existing) {
+    await prisma.serviceTargetPolicy.update({
+      where: { id: existing.id },
+      data,
+    });
+    return;
+  }
+
+  await prisma.serviceTargetPolicy.create({
+    data: {
+      name: policy.name,
+      ...data,
+    },
+  });
+}
 
 async function main() {
   const adminLoginEmail = (process.env.ADMIN_LOGIN_EMAIL ?? "admin@local").toLowerCase();
@@ -216,6 +341,8 @@ async function main() {
       })
     )
   );
+
+  await Promise.all(defaultServiceTargetPolicies.map((policy) => upsertServiceTargetPolicy(policy)));
 
   const latestTicket = await prisma.ticket.findFirst({
     select: { ticketNo: true },

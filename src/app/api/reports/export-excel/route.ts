@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     managedUnitId: actor.managedUnit?.id ?? null,
   });
 
-  const headers = ["Talep No", "Başlık", "Talep Sahibi", "Atanan", "Birim", "Grup", "Sınıf", "Durum", "Öncelik", "Oluşturulma", "Çözülme"];
+  const headers = ["Talep No", "Başlık", "Talep Sahibi", "Atanan", "Birim", "Grup", "Sınıf", "Durum", "Öncelik", "Hedef", "Oluşturulma", "Çözülme"];
   const html = `<!doctype html>
 <html>
 <head>
@@ -58,6 +58,7 @@ export async function GET(request: Request) {
             <td>${escapeHtml(row.requestClass)}</td>
             <td>${escapeHtml(row.status)}</td>
             <td>${escapeHtml(row.priority)}</td>
+            <td>${escapeHtml(row.serviceTargetStatus ?? "-")}</td>
             <td>${escapeHtml(row.createdAt)}</td>
             <td>${escapeHtml(row.resolvedAt)}</td>
           </tr>`

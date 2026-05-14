@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Roboto } from "next/font/google";
 import "./globals.css";
 import { UserRole } from "@prisma/client";
 import { getCurrentUser } from "@/lib/auth";
@@ -9,17 +9,15 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { AppShellFrame } from "@/components/app-shell-frame";
 import { UiConfigProvider } from "@/components/ui-config-provider";
 import { getUiConfigView } from "@/lib/app-settings";
+import { timeAsync } from "@/lib/performance-monitor";
+import { syncServiceTargetAlerts } from "@/lib/service-targets";
+import { roleHasPermission } from "@/lib/role-permissions";
 
-const jakartaSans = Plus_Jakarta_Sans({
-  variable: "--font-jakarta-sans",
-  subsets: ["latin"],
+const roboto = Roboto({
+  subsets: ["latin", "latin-ext"],
+  weight: ["300", "400", "500", "700"],
+  variable: "--font-roboto",
   display: "swap",
-  weight: ["400", "500", "600", "700"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
@@ -32,15 +30,25 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const currentUser = await getCurrentUser();
-  const notifications = currentUser ? await getHeaderNotifications(currentUser.id, currentUser.role, currentUser.unitId) : [];
-  const uiConfig = await getUiConfigView();
+  const currentUser = await timeAsync("layout.get-current-user", () => getCurrentUser());
+  if (currentUser) {
+    await timeAsync("layout.sync-service-target-alerts", () => syncServiceTargetAlerts(), {
+      role: currentUser.role,
+    });
+  }
+  const notifications = currentUser
+    ? await timeAsync("layout.header-notifications", () =>
+        getHeaderNotifications(currentUser.id, currentUser.role, currentUser.unitId)
+      )
+    : [];
+  const hasAdminAccess = currentUser
+    ? await timeAsync("layout.admin-access-check", () => roleHasPermission(currentUser.role, "admin.access"))
+    : false;
+  const uiConfig = await timeAsync("layout.ui-config", () => getUiConfigView());
 
   return (
     <html lang="tr" suppressHydrationWarning>
-      <body
-        className={`${jakartaSans.variable} ${geistMono.variable} antialiased`}
-      >
+      <body className={`${roboto.variable} antialiased`}>
         <ThemeProvider
           attribute="class"
           defaultTheme="light"
@@ -50,7 +58,7 @@ export default async function RootLayout({
           <UiConfigProvider value={uiConfig}>
             {currentUser ? (
               <AppShellProvider>
-                <AppShellFrame currentUser={currentUser} notifications={notifications}>
+                <AppShellFrame currentUser={currentUser} notifications={notifications} hasAdminAccess={hasAdminAccess}>
                   {children}
                 </AppShellFrame>
               </AppShellProvider>

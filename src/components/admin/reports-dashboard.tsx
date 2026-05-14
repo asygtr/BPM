@@ -239,6 +239,7 @@ function ReportDocumentTable({ rows }: { rows: DrilldownRow[] }) {
             <th className="border-b border-border/70 px-3 py-3 text-left font-semibold text-foreground print:px-2 print:py-2">Durum</th>
             <th className="border-b border-border/70 px-3 py-3 text-left font-semibold text-foreground print:px-2 print:py-2">Öncelik</th>
             <th className="border-b border-border/70 px-3 py-3 text-left font-semibold text-foreground print:px-2 print:py-2">Tür</th>
+            <th className="border-b border-border/70 px-3 py-3 text-left font-semibold text-foreground print:px-2 print:py-2">Hedef</th>
             <th className="border-b border-border/70 px-3 py-3 text-left font-semibold text-foreground print:px-2 print:py-2">Oluşturma</th>
             <th className="border-b border-border/70 px-3 py-3 text-left font-semibold text-foreground print:px-2 print:py-2">Çözülme</th>
           </tr>
@@ -254,6 +255,7 @@ function ReportDocumentTable({ rows }: { rows: DrilldownRow[] }) {
               <td className="border-b border-border/60 px-3 py-3 text-foreground print:px-2 print:py-2">{row.statusLabel}</td>
               <td className="border-b border-border/60 px-3 py-3 text-foreground print:px-2 print:py-2">{row.priorityLabel}</td>
               <td className="border-b border-border/60 px-3 py-3 text-foreground print:px-2 print:py-2">{row.requestClassLabel}</td>
+              <td className="border-b border-border/60 px-3 py-3 text-foreground print:px-2 print:py-2">{row.serviceTargetStatus ?? "-"}</td>
               <td className="border-b border-border/60 px-3 py-3 text-foreground print:px-2 print:py-2">{row.createdAt}</td>
               <td className="border-b border-border/60 px-3 py-3 text-foreground print:px-2 print:py-2">{row.resolvedAt}</td>
             </tr>

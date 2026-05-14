@@ -29,7 +29,7 @@ export async function GET(request: Request) {
     managedUnitId: actor.managedUnit?.id ?? null,
   });
 
-  const header = ["Talep No", "Başlık", "Talep Sahibi", "Atanan", "Birim", "Grup", "Sınıf", "Durum", "Öncelik", "Oluşturulma", "Çözülme"];
+  const header = ["Talep No", "Başlık", "Talep Sahibi", "Atanan", "Birim", "Grup", "Sınıf", "Durum", "Öncelik", "Hedef", "Oluşturulma", "Çözülme"];
   const csvLines = [
     header.join(","),
     ...rows.map((row) =>
@@ -43,6 +43,7 @@ export async function GET(request: Request) {
         row.requestClass,
         row.status,
         row.priority,
+        row.serviceTargetStatus ?? "-",
         row.createdAt,
         row.resolvedAt,
       ]

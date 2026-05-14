@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getAuthSession } from "@/lib/auth-options";
 import { prisma } from "@/lib/prisma";
 import { AdminRouteFrame } from "@/components/admin-route-frame";
-import { canAccessAdmin } from "@/lib/permissions";
+import { roleHasPermission } from "@/lib/role-permissions";
 
 async function requireAdminAccess() {
   const session = await getAuthSession();
@@ -17,7 +17,7 @@ async function requireAdminAccess() {
     redirect("/");
   }
 
-  if (!canAccessAdmin(user.role)) {
+  if (!(await roleHasPermission(user.role, "admin.access"))) {
     redirect("/");
   }
   

@@ -1,6 +1,7 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
+import Link from "next/link";
 import {
   ChevronLeft,
   LayoutDashboard,
@@ -15,11 +16,12 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { HoverLabel } from "@/components/ui/hover-label";
 import { useAppShell } from "@/components/app-shell";
 import { usePathname } from "next/navigation";
 import { UserRole } from "@prisma/client";
 import { getAppReleaseLabel } from "@/lib/app-release";
-import { canAccessAdmin, canCreateRequest, canViewGateBoard, canViewIncomingTickets, canViewOutgoingTickets, canViewReports } from "@/lib/permissions";
+import { canCreateRequest, canViewGateBoard, canViewIncomingTickets, canViewOutgoingTickets, canViewReports } from "@/lib/permissions";
 
 type MenuItem = {
   icon: typeof LayoutDashboard;
@@ -30,17 +32,19 @@ type MenuItem = {
 
 export function Sidebar({
   currentUser,
+  hasAdminAccess,
 }: {
   currentUser: {
     fullName: string;
     role: UserRole;
     unitName?: string | null;
   };
+  hasAdminAccess: boolean;
 }) {
   const pathname = usePathname();
   const releaseLabel = getAppReleaseLabel();
   const { collapsed, mobileOpen, closeMobile, toggleMobile, toggleCollapsed } = useAppShell();
-  const shellWidthClass = collapsed ? "w-[var(--shell-sidebar-width)]" : "w-[var(--shell-sidebar-width)]";
+  const shellWidthClass = "w-[var(--shell-sidebar-width)]";
   
   const menuItems: MenuItem[] = [
     { icon: LayoutDashboard, label: "İş merkezi", href: "/#overview" },
@@ -49,7 +53,7 @@ export function Sidebar({
     ...(canViewOutgoingTickets(currentUser.role) ? [{ icon: ListChecks, label: "Açtığım kayıtlar", href: "/tickets" }] : []),
     ...(canViewReports(currentUser.role) ? [{ icon: LineChart, label: "Süreç raporları", href: "/reports" }] : []),
     ...(canViewGateBoard(currentUser.unitName) ? [{ icon: DoorOpen, label: "Nizamiye", href: "/gate" }] : []),
-    ...(canAccessAdmin(currentUser.role) ? [{ icon: Shield, label: "Yönetim", href: "/admin" }] : []),
+    ...(hasAdminAccess ? [{ icon: Shield, label: "Yönetim", href: "/admin" }] : []),
   ];
 
   return (
@@ -95,9 +99,11 @@ export function Sidebar({
                     {currentUser.unitName ? `${getRoleLabel(currentUser.role)} • ${currentUser.unitName}` : getRoleLabel(currentUser.role)}
                   </p>
                 </div>
-                <Button variant="ghost" size="icon" onClick={toggleMobile} aria-label="Menüyü kapat" className="h-11 w-11 rounded-2xl bg-[hsl(var(--surface-2))] text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--surface-hover))]">
-                  <X className="h-5 w-5" />
-                </Button>
+                <HoverLabel label="Menüyü kapat" side="left">
+                  <Button variant="ghost" size="icon" onClick={toggleMobile} aria-label="Menüyü kapat" className="h-11 w-11 rounded-2xl bg-[hsl(var(--surface-2))] text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--surface-hover))]">
+                    <X className="h-5 w-5" />
+                  </Button>
+                </HoverLabel>
               </div>
               <SidebarContent
                 collapsed={false}
@@ -159,19 +165,19 @@ function SidebarContent({
                 </motion.div>
               )}
               <motion.button
-              type="button"
-              onClick={onToggleCollapsed}
-              className={cn(
+                type="button"
+                onClick={onToggleCollapsed}
+                className={cn(
                   "focus-ring inline-flex shrink-0 items-center justify-center transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
                   "bg-[hsl(var(--surface-2))] text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--surface-hover))]",
                   collapsed ? "h-10 w-10 rounded-xl" : "h-9 w-9 rounded-xl"
                 )}
-                whileTap={{ scale: 0.96 }}
+                whileTap={{ scale: 0.98 }}
                 aria-label={collapsed ? "Sidebar'ı genişlet" : "Sidebar'ı daralt"}
               >
                 <motion.span
                   animate={{ rotate: collapsed ? 180 : 0 }}
-                  transition={{ duration: 0.22, ease: "easeInOut" }}
+                  transition={{ duration: 0.18, ease: "easeInOut" }}
                   className="inline-flex"
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -191,57 +197,73 @@ function SidebarContent({
       >
         {menuItems.map((item) => {
           const isAnchor = item.href.includes("#");
-          const isActive = isAnchor ? false : item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+          const isActive = isAnchor
+            ? pathname === item.href.split("#")[0]
+            : item.href === "/"
+              ? pathname === "/"
+              : pathname.startsWith(item.href);
 
           return (
-            <motion.a
+            <motion.div
               layout
               key={`${item.label}-${item.href}`}
-              href={item.href}
-              onClick={onNavigate}
               className={cn(
-                "group relative flex items-center gap-3 rounded-xl text-sm transition-[background-color,color,border-color] duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
+                "group relative",
+                collapsed && !isMobile ? "flex justify-center" : ""
+              )}
+            >
+              <Link
+                href={item.href}
+                onClick={onNavigate}
+                title={collapsed && !isMobile ? item.label : undefined}
+                aria-label={collapsed && !isMobile ? item.label : undefined}
+                className={cn(
+                  "relative flex items-center gap-3 rounded-xl text-sm transition-[background-color,color,border-color] duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
                 isActive
                   ? "bg-[hsl(var(--surface-selected))] text-[hsl(var(--color-foreground))]"
                   : "text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--surface-hover))] hover:text-[hsl(var(--color-foreground))]",
                 collapsed && !isMobile ? "justify-center px-0 py-3" : "px-3 py-3",
                 isMobile ? "min-h-12 px-4" : ""
               )}
-              whileTap={{ scale: 0.985 }}
-              whileHover={{ x: 0 }}
-            >
-              <span
-                className={cn(
-                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
-                  isActive
-                    ? "bg-[hsl(var(--surface-selected))] text-[hsl(var(--color-foreground))]"
-                    : "bg-transparent text-[hsl(var(--color-foreground))] group-hover:bg-[hsl(var(--surface-2))] group-hover:text-[hsl(var(--color-foreground))]"
-                )}
               >
-                <item.icon className="h-[18px] w-[18px] shrink-0" />
-              </span>
-              {(!collapsed || isMobile) && (
-                <motion.div
-                  initial={false}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.16, ease: "easeOut" }}
-                  className="flex min-w-0 flex-1 items-center gap-3"
+                <span
+                  className={cn(
+                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
+                    isActive
+                      ? "bg-[hsl(var(--surface-selected))] text-[hsl(var(--color-foreground))]"
+                      : "bg-transparent text-[hsl(var(--color-foreground))] group-hover:bg-[hsl(var(--surface-2))] group-hover:text-[hsl(var(--color-foreground))]"
+                  )}
                 >
-                  <span className="min-w-0 flex-1 truncate font-medium tracking-[0.01em]">{item.label}</span>
-                  {isMobile ? <ArrowUpRight className="h-4 w-4 shrink-0 opacity-50" /> : null}
-                  {item.badge ? (
-                    <span
-                      className={cn(
-                        "rounded-full px-2 py-0.5 text-xs",
-                        isActive ? "bg-[hsl(var(--color-accent))] text-[hsl(var(--color-primary))]" : "bg-white/10 text-white"
-                      )}
-                    >
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </motion.div>
-              )}
-            </motion.a>
+                  <item.icon className="h-[18px] w-[18px] shrink-0" />
+                </span>
+                {(!collapsed || isMobile) && (
+                  <motion.div
+                    initial={false}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.16, ease: "easeOut" }}
+                    className="flex min-w-0 flex-1 items-center gap-3"
+                  >
+                    <span className="min-w-0 flex-1 truncate font-medium tracking-[0.01em]">{item.label}</span>
+                    {isMobile ? <ArrowUpRight className="h-4 w-4 shrink-0 opacity-50" /> : null}
+                    {item.badge ? (
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-xs",
+                          isActive ? "bg-[hsl(var(--color-accent))] text-[hsl(var(--color-primary))]" : "bg-white/10 text-white"
+                        )}
+                      >
+                        {item.badge}
+                      </span>
+                    ) : null}
+                  </motion.div>
+                )}
+              </Link>
+              {collapsed && !isMobile ? (
+                <div className="pointer-events-none absolute left-[calc(100%+0.75rem)] top-1/2 z-20 -translate-y-1/2 rounded-lg border border-border/70 bg-card px-3 py-2 text-xs font-medium text-foreground opacity-0 shadow-[var(--shadow-sm)] transition duration-[var(--motion-fast)] ease-[var(--ease-standard)] group-hover:opacity-100 group-focus-within:opacity-100">
+                  {item.label}
+                </div>
+              ) : null}
+            </motion.div>
           );
         })}
       </nav>

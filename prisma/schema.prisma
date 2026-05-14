@@ -214,6 +214,19 @@ enum TaskBlockingState {
   READY
 }
 
+enum ServiceTargetMetric {
+  FIRST_RESPONSE
+  RESOLUTION
+}
+
+enum ServiceTargetStatus {
+  RUNNING
+  PAUSED
+  MET
+  BREACHED
+  CANCELLED
+}
+
 model Unit {
   id          String   @id @default(uuid())
   name        String
@@ -226,6 +239,7 @@ model Unit {
   targetTickets Ticket[]
   hrSettingsFor AppSettings[] @relation("AppSettingsHrUnit")
   operationTypes OperationType[]
+  serviceTargetPolicies ServiceTargetPolicy[]
   createdAt   DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
@@ -288,6 +302,19 @@ model UserApprovalLine {
   @@map("user_approval_lines")
 }
 
+model RolePermission {
+  id            String   @id @default(uuid())
+  role          UserRole
+  permissionKey String
+  enabled       Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([role, permissionKey])
+  @@index([permissionKey, enabled])
+  @@map("role_permissions")
+}
+
 model Device {
   id              String   @id @default(uuid())
   name            String
@@ -339,6 +366,7 @@ model IssueTemplate {
   approvalSteps IssueTemplateApprovalStep[]
   tickets     Ticket[]
   operationTypes OperationType[]
+  serviceTargetPolicies ServiceTargetPolicy[]
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
@@ -409,6 +437,7 @@ model Ticket {
   processInstances ProcessInstance[]
   assessments    Assessment[]
   assets         Asset[]
+  serviceTargets TicketServiceTarget[]
   leaveRequest    LeaveRequest?
   parentTicket    Ticket?         @relation("TicketHierarchy", fields: [parentTicketId], references: [id], onDelete: SetNull)
   childTickets    Ticket[]        @relation("TicketHierarchy")
@@ -607,6 +636,58 @@ model OperationType {
   @@index([unitId, requestClass, issueTemplateId])
   @@index([allowedNextStatus, isActive])
   @@map("operation_types")
+}
+
+model ServiceTargetPolicy {
+  id              String              @id @default(uuid())
+  name            String
+  description     String?
+  unitId          String?
+  issueTemplateId Int?
+  requestClass    RequestClass?
+  priority        TicketPriority?
+  metric          ServiceTargetMetric
+  targetMinutes   Int
+  warningMinutes  Int?
+  pauseOnWaiting  Boolean             @default(true)
+  isActive        Boolean             @default(true)
+  sortOrder       Int                 @default(0)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  unit          Unit?          @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  issueTemplate IssueTemplate? @relation(fields: [issueTemplateId], references: [id], onDelete: SetNull)
+  ticketTargets TicketServiceTarget[]
+
+  @@index([isActive, metric, priority])
+  @@index([unitId, issueTemplateId, requestClass])
+  @@map("service_target_policies")
+}
+
+model TicketServiceTarget {
+  id                 String              @id @default(uuid())
+  ticketId           String
+  policyId           String?
+  metric             ServiceTargetMetric
+  status             ServiceTargetStatus @default(RUNNING)
+  targetMinutes      Int
+  warningAt          DateTime?
+  dueAt              DateTime
+  startedAt          DateTime            @default(now())
+  pausedAt           DateTime?
+  totalPausedMinutes Int                 @default(0)
+  metAt              DateTime?
+  breachedAt         DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  ticket Ticket               @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  policy ServiceTargetPolicy? @relation(fields: [policyId], references: [id], onDelete: SetNull)
+
+  @@unique([ticketId, metric])
+  @@index([status, dueAt])
+  @@index([policyId, status])
+  @@map("ticket_service_targets")
 }
 
 model AppSettings {

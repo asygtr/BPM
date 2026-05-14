@@ -126,7 +126,7 @@ export function resolveEffectiveApprovalChain(params: {
 }
 
 export function buildApprovalProgress(params: BuildApprovalProgressParams) {
-  const isLeaveRequest = params.templateSlug === "leave-request";
+  const isLeaveRequest = params.templateSlug === "izin-talebi";
   const skipUnitManager = isLeaveRequest && params.requesterRole === UserRole.UNIT_MANAGER;
 
   const fullChain = buildApprovalChain({

@@ -24,6 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { GlobalSearch } from "@/components/global-search";
 
 type HeaderNotification = {
   id: string;
@@ -51,6 +52,8 @@ export function Header({
   const unreadCount = notifications.length;
   const notificationLabel =
     unreadCount > 0 ? `${unreadCount} bildirim var` : "Bildirim yok";
+  const themeActionLabel =
+    (theme === "system" ? resolvedTheme : theme) === "dark" ? "Açık tema" : "Koyu tema";
   const activeTaskCount = unreadCount;
   const areaLabel = getAreaLabel(pathname);
   const roleLabel = getRoleLabel(currentUser.role);
@@ -62,58 +65,63 @@ export function Header({
       animate={prefersReducedMotion ? undefined : { opacity: 1, y: 0 }}
       transition={prefersReducedMotion ? undefined : { duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
       className={cn(
-        "elevated-toolbar fixed left-0 right-0 top-0 z-40 flex h-16 items-center gap-3 px-4 transition-[left,transform,opacity,background-color,border-color] duration-[var(--motion-base)] ease-[var(--ease-emphasized)] md:px-5 lg:left-[var(--shell-header-left)]",
+        "elevated-toolbar fixed left-0 right-0 top-0 z-[80] flex h-16 items-center gap-4 overflow-visible px-4 transition-[left,transform,opacity,background-color,border-color] duration-[var(--motion-base)] ease-[var(--ease-emphasized)] md:px-5 lg:left-[var(--shell-header-left)] lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(32rem,40rem)_minmax(0,1fr)] lg:gap-6",
         mobileOpen && "max-lg:hidden"
       )}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-3 lg:pl-2">
         <Button
           variant="ghost"
-          size="icon"
-          className="lg:hidden"
+          className="group h-9 min-w-9 justify-start gap-0 overflow-hidden rounded-2xl px-2.5 py-0 lg:hidden"
           onClick={toggleMobile}
           aria-label="Menüyü aç"
         >
-          <Menu className="h-5 w-5" />
+          <Menu className="h-5 w-5 shrink-0" />
+          <span className="max-w-0 overflow-hidden whitespace-nowrap pl-0 opacity-0 transition-[max-width,opacity,padding] duration-[var(--motion-base)] ease-[var(--ease-standard)] group-hover:max-w-20 group-hover:pl-2 group-hover:opacity-100 group-focus-visible:max-w-20 group-focus-visible:pl-2 group-focus-visible:opacity-100">
+            Menü
+          </span>
         </Button>
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <div className="min-w-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <p className="truncate text-sm font-semibold text-foreground">{currentUser.fullName}</p>
-              <span className="hidden rounded-full border border-[hsl(var(--color-accent))] bg-[hsl(var(--color-accent)/0.32)] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-foreground/80 sm:inline">
-                {contextLabel}
-              </span>
-            </div>
-            <p className="truncate text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-foreground">{currentUser.fullName}</p>
+          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+            <p className="truncate">
               {areaLabel} {activeTaskCount > 0 ? `• ${activeTaskCount} bildirim var` : "• yeni hareket yok"}
             </p>
+            <span className="hidden h-1 w-1 rounded-full bg-muted-foreground/50 sm:inline-block" />
+            <p className="truncate normal-case tracking-[0.04em]">{contextLabel}</p>
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="hidden min-w-0 items-center justify-center lg:flex lg:justify-self-center lg:w-full">
+        <GlobalSearch />
+      </div>
+
+      <div className="ml-auto flex items-center gap-2 lg:ml-0 lg:justify-self-end">
         <Button
           variant="outline"
-          size="icon"
           onClick={() => {
             const nextTheme =
               (theme === "system" ? resolvedTheme : theme) === "dark" ? "light" : "dark";
             setTheme(nextTheme);
           }}
-          className="h-9 w-9 rounded-2xl border-border/80 bg-background/70"
+          className="group h-9 min-w-9 justify-start gap-0 overflow-hidden rounded-2xl border-border/80 bg-background/70 px-2.5 py-0"
           aria-label="Temayı değiştir"
         >
-          <Sun className="hidden h-4 w-4 dark:block" />
-          <Moon className="h-4 w-4 dark:hidden" />
+          <Sun className="hidden h-4 w-4 shrink-0 dark:block" />
+          <Moon className="h-4 w-4 shrink-0 dark:hidden" />
+          <span className="max-w-0 overflow-hidden whitespace-nowrap pl-0 opacity-0 transition-[max-width,opacity,padding] duration-[var(--motion-base)] ease-[var(--ease-standard)] group-hover:max-w-24 group-hover:pl-2 group-hover:opacity-100 group-focus-visible:max-w-24 group-focus-visible:pl-2 group-focus-visible:opacity-100">
+            {themeActionLabel}
+          </span>
         </Button>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="relative h-9 w-9 rounded-2xl border border-border/80 bg-background/70" aria-label={notificationLabel}>
-              <Bell className="h-4 w-4" />
+            <Button variant="ghost" className="group relative h-9 min-w-9 justify-start gap-0 overflow-hidden rounded-2xl border border-border/80 bg-background/70 px-2.5 py-0" aria-label={notificationLabel}>
+              <Bell className="h-4 w-4 shrink-0" />
+              <span className="max-w-0 overflow-hidden whitespace-nowrap pl-0 opacity-0 transition-[max-width,opacity,padding] duration-[var(--motion-base)] ease-[var(--ease-standard)] group-hover:max-w-24 group-hover:pl-2 group-hover:opacity-100 group-focus-visible:max-w-24 group-focus-visible:pl-2 group-focus-visible:opacity-100">
+                Bildirimler
+              </span>
               {unreadCount > 0 ? (
                 <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">
                   {Math.min(unreadCount, 9)}
@@ -165,12 +173,14 @@ export function Header({
 
         <Button
           variant="outline"
-          size="icon"
-          className="h-9 w-9 rounded-2xl border-border/80 bg-background/70"
+          className="group h-9 min-w-9 justify-start gap-0 overflow-hidden rounded-2xl border-border/80 bg-background/70 px-2.5 py-0"
           onClick={() => signOut({ callbackUrl: "/" })}
           aria-label="Çıkış yap"
         >
-          <LogOut className="h-4 w-4" />
+          <LogOut className="h-4 w-4 shrink-0" />
+          <span className="max-w-0 overflow-hidden whitespace-nowrap pl-0 opacity-0 transition-[max-width,opacity,padding] duration-[var(--motion-base)] ease-[var(--ease-standard)] group-hover:max-w-20 group-hover:pl-2 group-hover:opacity-100 group-focus-visible:max-w-20 group-focus-visible:pl-2 group-focus-visible:opacity-100">
+            Çıkış yap
+          </span>
         </Button>
       </div>
     </motion.header>

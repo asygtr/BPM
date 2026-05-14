@@ -87,7 +87,36 @@ Notes for Docker network access:
 - Docker-first development
 - PostgreSQL-backed dashboard
 - Prisma data model for departments, users, tickets, priorities and statuses
-- seed data for a working operational overview
+- bootstrap setup for required system definitions and the initial admin account
+
+## Release Tracking
+
+- Application version: `package.json`
+- User-facing release label: generated from app version or `NEXT_PUBLIC_RELEASE_LABEL`
+- Change history: [CHANGELOG.md](./CHANGELOG.md)
+
+## Versioning Policy
+
+This project must follow a release rule that is visible to every contributor.
+
+- Until the product is considered stable, the application stays in `beta` and uses `0.x.y` versions.
+- `PATCH` (`0.1.1`) is increased for bug fixes, text corrections, small UI updates, and low-risk maintenance work.
+- `MINOR` (`0.2.0`) is increased for new features, meaningful workflow changes, new screens, and notable behavior changes.
+- `MAJOR` (`1.0.0`) is used only when the product is considered stable, the main workflows are settled, and no frequent breaking behavior changes are expected.
+- Every user-visible change should be added to `CHANGELOG.md` under `Unreleased` before release.
+- When a release is made, `Unreleased` entries should be moved under the new version heading and `package.json` version must be updated in the same change.
+
+## When To Bump The Version
+
+Anyone reading this repository should assume the version must be increased when at least one of these happens:
+
+- A user-facing feature is added, removed, or meaningfully changed
+- A workflow, approval step, routing rule, or operational behavior changes
+- A bug is fixed in a way users, operators, or admins will notice
+- Security-sensitive behavior is updated
+- UI text, layout, interaction, or accessibility changes in a release-worthy way
+
+Do not leave important code changes under the same version for long periods. If the product changed in a way that matters to users or operations, increase the version and record it in `CHANGELOG.md`.
 
 ## Next Planned Features
 

@@ -160,8 +160,8 @@ function buildPreviewSteps(
     return [
       { title: "Talep oluşturuldu", detail: "Kayıt sisteme başarıyla eklendi.", state: done, accent: "bg-emerald-100 text-emerald-900 dark:bg-emerald-700/20 dark:text-emerald-100" },
       { title: "Talep iletildi", detail: approvalDetail, state: done, accent: "bg-emerald-100 text-emerald-900 dark:bg-emerald-700/20 dark:text-emerald-100" },
-      { title: "Diger birimlerden bilgi bekleniyor", detail: "Alt talepler ilgili birimlere gonderildi. Ana talep, bu birimlerden gelecek sonuclari bekliyor.", state: current, accent: "bg-sky-100 text-sky-900 dark:bg-sky-700/20 dark:text-sky-100" },
-      { title: "Talep işlemde", detail: "Alt talepler tamamlandiginda ana talep yeniden aktif isleme alinacak.", state: pending, accent: "bg-background text-muted-foreground" },
+      { title: "Diğer birimlerden bilgi bekleniyor", detail: "Alt talepler ilgili birimlere gönderildi. Ana talep, bu birimlerden gelecek sonuçları bekliyor.", state: current, accent: "bg-sky-100 text-sky-900 dark:bg-sky-700/20 dark:text-sky-100" },
+      { title: "Talep işlemde", detail: "Alt talepler tamamlandığında ana talep yeniden aktif işleme alınacak.", state: pending, accent: "bg-background text-muted-foreground" },
       { title: "Talep tamamlandı", detail: completionDetail, state: pending, accent: "bg-background text-muted-foreground" },
     ];
   }
@@ -307,7 +307,7 @@ function getStepToneLabel(state: "done" | "current" | "pending") {
 
 function getPreviewSummary(status: TicketStatus, businessStatus: TicketBusinessStatus | null | undefined, activeStepTitle: string) {
   if (businessStatus === TicketBusinessStatus.WAITING_EXTERNAL) {
-    return "Ana talep su anda diger birimlerden tamamlanacak alt talepleri bekliyor.";
+    return "Ana talep şu anda diğer birimlerden tamamlanacak alt talepleri bekliyor.";
   }
 
   if (status === TicketStatus.CLOSED) {

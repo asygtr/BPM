@@ -43,12 +43,15 @@ export function OperationTypesTable({
   operationTypes,
   units,
   templates,
+  isUnitScopedActor = false,
+  scopedUnitId = null,
 }: {
   operationTypes: OperationTypeRow[];
   units: UnitOption[];
   templates: TemplateOption[];
+  isUnitScopedActor?: boolean;
+  scopedUnitId?: string | null;
 }) {
-  const { labels } = useUiConfig();
   const [showCreateForm, setShowCreateForm] = useState(false);
 
   return (
@@ -88,6 +91,7 @@ export function OperationTypesTable({
                 operationType={operationType}
                 units={units}
                 templates={templates}
+                canEdit={!isUnitScopedActor || operationType.unitId === null || operationType.unitId === scopedUnitId}
               />
             ))}
           </tbody>
@@ -181,10 +185,12 @@ function OperationTypeRow({
   operationType,
   units,
   templates,
+  canEdit,
 }: {
   operationType: OperationTypeRow;
   units: UnitOption[];
   templates: TemplateOption[];
+  canEdit: boolean;
 }) {
   const { labels } = useUiConfig();
   const [isEditing, setIsEditing] = useState(false);
@@ -195,7 +201,7 @@ function OperationTypeRow({
     status: "idle",
   });
 
-  if (isEditing) {
+  if (isEditing && canEdit) {
     return (
       <tr className="panel-table-row border-t border-border/70 bg-yellow-50/70">
         <td className="px-4 py-4 align-top">
@@ -290,25 +296,29 @@ function OperationTypeRow({
         </div>
       </td>
       <td className="px-4 py-4 align-top text-sm">
-        <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={() => setIsEditing(true)} className="font-medium text-blue-600 hover:text-blue-800">
-            Düzenle
-          </button>
-          <form action={deleteAction}>
-            <input type="hidden" name="operationTypeId" value={operationType.id} />
-            <button
-              type="submit"
-              className="font-medium text-red-600 hover:text-red-800"
-              onClick={(event) => {
-                if (!confirm(`"${operationType.label}" işlem adımını silmek istiyor musunuz?`)) {
-                  event.preventDefault();
-                }
-              }}
-            >
-              Sil
+        {canEdit ? (
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={() => setIsEditing(true)} className="font-medium text-blue-600 hover:text-blue-800">
+              Düzenle
             </button>
-          </form>
-        </div>
+            <form action={deleteAction}>
+              <input type="hidden" name="operationTypeId" value={operationType.id} />
+              <button
+                type="submit"
+                className="font-medium text-red-600 hover:text-red-800"
+                onClick={(event) => {
+                  if (!confirm(`"${operationType.label}" işlem adımını silmek istiyor musunuz?`)) {
+                    event.preventDefault();
+                  }
+                }}
+              >
+                Sil
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div className="text-xs text-muted-foreground">Birim dışı kayıt. Görüntülenebilir, düzenlenemez.</div>
+        )}
         {deleteState.status === "error" ? <p className="mt-2 text-xs text-red-600">{deleteState.message}</p> : null}
       </td>
     </tr>

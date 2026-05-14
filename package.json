@@ -1,12 +1,13 @@
 {
   "name": "iticket-app",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "load:test": "node scripts/load-test.mjs",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "node prisma/seed.mjs"
@@ -23,6 +24,7 @@
     "@radix-ui/react-toast": "^1.2.15",
     "@types/nodemailer": "^8.0.0",
     "dotenv": "^17.4.2",
+    "exceljs": "^4.4.0",
     "framer-motion": "^12.38.0",
     "lucide-react": "^1.14.0",
     "next": "16.2.4",

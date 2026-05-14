@@ -5,14 +5,13 @@ import { AssignedTicketsPanel } from "@/components/tickets/admin-queue-panel";
 import { canManageTicketUpdate, canViewIncomingTickets, getIncomingTicketWhere, isDirectorRole } from "@/lib/permissions";
 import {
   RequestClass,
-  TaskBlockingState,
   TicketAssignmentMode,
   TicketBusinessStatus,
-  TicketRequestModel,
   UserRole,
 } from "@prisma/client";
 import { getLeaveManagerStatusSummary } from "@/lib/leave";
 import { getHedefSureOzeti } from "@/lib/hedef-sure";
+import { getPrimaryServiceTargetSummary, getTicketServiceTargetSummaries } from "@/lib/service-targets";
 import { buildApprovalProgress } from "@/lib/approval-chain";
 import { getOwnershipCooldownState, TICKET_OWNERSHIP_COOLDOWN_MINUTES } from "@/lib/ticket-ownership";
 import type { Prisma } from "@prisma/client";
@@ -141,6 +140,15 @@ export default async function IncomingTicketsPage({
           },
         },
         orderBy: { createdAt: "asc" },
+      },
+      serviceTargets: {
+        include: {
+          policy: {
+            select: {
+              pauseOnWaiting: true,
+            },
+          },
+        },
       },
     },
     orderBy: { createdAt: "desc" },
@@ -298,6 +306,15 @@ export default async function IncomingTicketsPage({
             },
             orderBy: { createdAt: "asc" },
           },
+          serviceTargets: {
+            include: {
+              policy: {
+                select: {
+                  pauseOnWaiting: true,
+                },
+              },
+            },
+          },
         },
       })
     : null;
@@ -404,6 +421,15 @@ export default async function IncomingTicketsPage({
           targetUnit: {
             select: {
               name: true;
+            };
+          };
+        };
+      };
+      serviceTargets: {
+        include: {
+          policy: {
+            select: {
+              pauseOnWaiting: true;
             };
           };
         };
@@ -533,11 +559,12 @@ export default async function IncomingTicketsPage({
         status: childTicket.status,
         assigneeName: childTicket.assignee?.fullName ?? null,
       })),
+      serviceTargets: getTicketServiceTargetSummaries(ticket.serviceTargets),
       intakeEntries: formatIntakeEntries(ticket.intakeDataJson),
       ownershipCooldownActive: ownershipCooldown.active,
       ownershipCooldownMessage:
         ownershipCooldown.active && ownershipAvailableAtLabel
-          ? `Sahiplenme ve listeye geri birakma islemleri ayni kayit icin ${TICKET_OWNERSHIP_COOLDOWN_MINUTES} dakika arayla yapilabilir. Bu kayitta sonraki uygun saat: ${ownershipAvailableAtLabel}.`
+          ? `Sahiplenme ve listeye geri bırakma işlemleri aynı kayıt için ${TICKET_OWNERSHIP_COOLDOWN_MINUTES} dakika arayla yapılabilir. Bu kayıtta sonraki uygun saat: ${ownershipAvailableAtLabel}.`
           : null,
     };
   }
@@ -547,7 +574,18 @@ export default async function IncomingTicketsPage({
       ? buildSelectedTicketData(selectedTicket)
       : null;
 
-  const baseRows = tickets.map((ticket) => ({
+  const baseRows = tickets.map((ticket) => {
+    const hedefSure =
+      getPrimaryServiceTargetSummary(ticket.serviceTargets) ??
+      getHedefSureOzeti({
+        createdAt: ticket.createdAt,
+        durum: ticket.status,
+        priority: ticket.priority,
+        requestClass: ticket.issueTemplate?.requestClass ?? null,
+        templateSlug: ticket.issueTemplate?.slug ?? null,
+      });
+
+    return {
     id: ticket.id,
     ticketNo: ticket.ticketNo,
     title: ticket.customIssueText || ticket.title,
@@ -566,13 +604,7 @@ export default async function IncomingTicketsPage({
           gateStatus: ticket.leaveRequest.gateStatus,
         })
       : null,
-    hedefSure: getHedefSureOzeti({
-      createdAt: ticket.createdAt,
-      durum: ticket.status,
-      priority: ticket.priority,
-      requestClass: ticket.issueTemplate?.requestClass ?? null,
-      templateSlug: ticket.issueTemplate?.slug ?? null,
-    }),
+    hedefSure,
     priority: ticket.priority,
     status: ticket.status,
     canOperate:
@@ -624,10 +656,12 @@ export default async function IncomingTicketsPage({
     intakeEntries: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.intakeEntries : [],
     assessments: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.assessments : [],
     childTickets: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.childTickets : [],
+    serviceTargets: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.serviceTargets : getTicketServiceTargetSummaries(ticket.serviceTargets),
     parentTicketId: ticket.parentTicketId,
     ownershipCooldownActive: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.ownershipCooldownActive : false,
     ownershipCooldownMessage: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.ownershipCooldownMessage : null,
-  }));
+  };
+  });
   const filteredRows = filterIncomingRows(baseRows, incomingFilter);
   const recentRows = (rows: typeof baseRows) => rows.slice(0, 5);
 

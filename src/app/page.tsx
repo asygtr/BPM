@@ -4,9 +4,10 @@ import { Badge } from "@/components/ui/badge";
 import { AdminQueuePanel, UnitManagerQueuePanel } from "@/components/tickets/admin-queue-panel";
 import { SignInPanel } from "@/components/auth/sign-in-panel";
 import { getCurrentUser } from "@/lib/auth";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { MotionGroup, MotionItem, MotionPage, MotionSection } from "@/components/motion-system";
-import { canManageTicketUpdate, getIncomingTicketWhere, isDirectorRole, isUnitManagerRole } from "@/lib/permissions";
+import { canManageTicketUpdate, isDirectorRole, isUnitManagerRole } from "@/lib/permissions";
+import { timeAsync } from "@/lib/performance-monitor";
 
 export const dynamic = "force-dynamic";
 type QueueFilter = "ALL" | "APPROVED" | "IN_PROGRESS" | "WAITING" | "CLOSED" | "URGENT";
@@ -65,7 +66,7 @@ export default async function HomePage({
       ? requestedQueueFilter
       : "ALL";
 
-  const currentUser = await getCurrentUser();
+  const currentUser = await timeAsync("home.get-current-user", () => getCurrentUser());
 
   if (!currentUser) {
     return (
@@ -99,7 +100,9 @@ export default async function HomePage({
     );
   }
 
-  const data = await getHomeData(currentUser.id, currentUser.role);
+  const data = await timeAsync("home.get-data", () => getHomeData(currentUser.id, currentUser.role), {
+    role: currentUser.role,
+  });
   const isUnitManager = isUnitManagerRole(currentUser.role);
   const isOperationsUser = isDirectorRole(currentUser.role);
   const isManager = currentUser.role === UserRole.MANAGER;

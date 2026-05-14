@@ -5,7 +5,9 @@ import {
   Prisma,
   EmailAuthMode,
   RequestClass,
+  ServiceTargetMetric,
   TicketStatus,
+  TicketPriority,
   UserRole,
   WorkflowDefinitionScopeType,
   WorkflowNodeType,
@@ -20,6 +22,14 @@ import { getAuthSession } from "@/lib/auth-options";
 import { hashPassword } from "@/lib/password";
 import { GLOBAL_APP_SETTINGS_KEY } from "@/lib/app-settings";
 import { sendEmail } from "@/lib/email";
+import { permissionDefinitions, roleHasPermission } from "@/lib/role-permissions";
+import {
+  normalizeEmail,
+  normalizeLookup,
+  parseImportBoolean,
+  parseImportRole,
+  parseUserImportWorkbook,
+} from "@/lib/bulk-user-import";
 import {
   canCreateOrDeleteUsers,
   canManageAppSettings,
@@ -29,6 +39,16 @@ import {
 export type AdminActionState = {
   status: "idle" | "success" | "error";
   message?: string;
+};
+
+export type ImportActionState = AdminActionState & {
+  summary?: {
+    totalRows: number;
+    created: number;
+    updated: number;
+    skipped: number;
+    errors: string[];
+  };
 };
 
 type ApprovalLineFormValues = {
@@ -295,17 +315,17 @@ async function getSettingsActor() {
   
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, role: true, managedUnit: { select: { id: true } } },
+    select: { id: true, role: true, unitId: true, managedUnit: { select: { id: true } } },
   });
   
-  if (!user || (user.role !== UserRole.ADMIN && user.role !== UserRole.UNIT_MANAGER)) {
+  if (!user || (user.role !== UserRole.ADMIN && user.role !== UserRole.DIRECTOR && user.role !== UserRole.UNIT_MANAGER && user.role !== UserRole.MANAGER)) {
     throw new Error("Settings access required");
   }
   
   return {
     id: user.id,
     role: user.role,
-    managedUnitId: user.managedUnit?.id ?? null,
+    managedUnitId: user.managedUnit?.id ?? user.unitId ?? null,
   };
 }
 
@@ -323,6 +343,34 @@ async function requireDepartmentSettingsAccess() {
     throw new Error("Department settings access required");
   }
   return actor;
+}
+
+async function requireServiceTargetAccess() {
+  const actor = await getSettingsActor();
+  if (!(await roleHasPermission(actor.role, "service-targets.manage"))) {
+    throw new Error("Service target access required");
+  }
+  return actor;
+}
+
+async function requireUnitManagementAccess() {
+  const actor = await getSettingsActor();
+  if (!(await roleHasPermission(actor.role, "units.manage"))) {
+    throw new Error("Unit management access required");
+  }
+  return actor;
+}
+
+async function requireImportAccess() {
+  const actor = await getSettingsActor();
+  if (actor.role !== UserRole.ADMIN) {
+    throw new Error("Import access required");
+  }
+  return actor;
+}
+
+function isUnitScopedServiceTargetActor(role: UserRole) {
+  return role === UserRole.UNIT_MANAGER || role === UserRole.MANAGER;
 }
 
 // Get all users with their units
@@ -1200,24 +1248,16 @@ export async function updateUnit(
   formData: FormData
 ): Promise<AdminActionState> {
   try {
-    const actor = await getSettingsActor();
+    const actor = await requireUnitManagementAccess();
     
     const unitId = formData.get("unitId") as string;
     const name = (formData.get("name") as string)?.trim();
     const description = (formData.get("description") as string)?.trim() || null;
-    const managerId = ((formData.get("managerId") as string | null)?.trim() ?? "") || null;
-    const managerApproverId = ((formData.get("managerApproverId") as string | null)?.trim() ?? "") || null;
+    const submittedManagerId = ((formData.get("managerId") as string | null)?.trim() ?? "") || null;
+    const submittedManagerApproverId = ((formData.get("managerApproverId") as string | null)?.trim() ?? "") || null;
     
     if (!unitId || !name) {
       return { status: "error", message: "Eksik bilgi" };
-    }
-
-    if (!managerId) {
-      return { status: "error", message: "Departman yöneticisi seçmek zorunlu" };
-    }
-
-    if (managerApproverId === managerId) {
-      return { status: "error", message: "Departman yöneticisi ile müdür aynı kişi olamaz" };
     }
 
     if (actor.role === UserRole.UNIT_MANAGER) {
@@ -1228,6 +1268,37 @@ export async function updateUnit(
       if (unitId !== actor.managedUnitId) {
         return { status: "error", message: "Sadece kendi departmanını güncelleyebilirsiniz" };
       }
+    }
+
+    if (actor.role === UserRole.MANAGER) {
+      if (!actor.managedUnitId) {
+        return { status: "error", message: "Yetki kapsamı için departman bulunamadı" };
+      }
+
+      if (unitId !== actor.managedUnitId) {
+        return { status: "error", message: "Sadece kendi departmanınızı güncelleyebilirsiniz" };
+      }
+    }
+
+    const existingUnit = await prisma.unit.findUnique({
+      where: { id: unitId },
+      select: { id: true, managerId: true, managerApproverId: true },
+    });
+
+    if (!existingUnit) {
+      return { status: "error", message: "Departman bulunamadı" };
+    }
+
+    const canManageAssignments = actor.role === UserRole.ADMIN || actor.role === UserRole.DIRECTOR;
+    const managerId = canManageAssignments ? submittedManagerId : existingUnit.managerId;
+    const managerApproverId = canManageAssignments ? submittedManagerApproverId : existingUnit.managerApproverId;
+
+    if (!managerId) {
+      return { status: "error", message: "Departman yöneticisi seçmek zorunlu" };
+    }
+
+    if (managerApproverId === managerId) {
+      return { status: "error", message: "Departman yöneticisi ile müdür aynı kişi olamaz" };
     }
 
     const manager = await prisma.user.findUnique({
@@ -1259,13 +1330,16 @@ export async function updateUnit(
       data: {
         name,
         description,
-        managerId,
-        managerApproverId,
+        ...(canManageAssignments
+          ? {
+              managerId,
+              managerApproverId,
+            }
+          : {}),
       },
     });
     
-    // Update manager role
-    if (managerId) {
+    if (canManageAssignments && managerId) {
       await prisma.user.update({
         where: { id: managerId },
         data: { role: UserRole.UNIT_MANAGER },
@@ -1912,9 +1986,9 @@ export async function updateWorkflowPresetDefinition(
     });
 
     revalidateWorkflowPaths();
-    return { status: "success", message: "Preset guncellendi" };
+    return { status: "success", message: "Preset güncellendi" };
   } catch (error) {
-    return { status: "error", message: error instanceof Error ? error.message : "Preset guncellenemedi" };
+    return { status: "error", message: error instanceof Error ? error.message : "Preset güncellenemedi" };
   }
 }
 
@@ -2150,8 +2224,8 @@ export async function updateOperationType(
       return { status: "error", message: "İşlem tipi bulunamadı" };
     }
 
-    if (actor.role === UserRole.UNIT_MANAGER && existing.unitId !== actor.managedUnitId) {
-      return { status: "error", message: "Sadece kendi biriminize ait işlem tiplerini düzenleyebilirsiniz" };
+    if (actor.role === UserRole.UNIT_MANAGER && existing.unitId !== null && existing.unitId !== actor.managedUnitId) {
+      return { status: "error", message: "Sadece kendi biriminize ait veya global işlem tiplerini düzenleyebilirsiniz" };
     }
 
     const unitId = actor.role === UserRole.UNIT_MANAGER ? actor.managedUnitId : submittedUnitId;
@@ -2213,8 +2287,8 @@ export async function deleteOperationType(
         select: { unitId: true },
       });
 
-      if (!existing || existing.unitId !== actor.managedUnitId) {
-        return { status: "error", message: "Sadece kendi biriminize ait işlem tiplerini silebilirsiniz" };
+      if (!existing || (existing.unitId !== null && existing.unitId !== actor.managedUnitId)) {
+        return { status: "error", message: "Sadece kendi biriminize ait veya global işlem tiplerini silebilirsiniz" };
       }
     }
 
@@ -2227,6 +2301,436 @@ export async function deleteOperationType(
     return { status: "success", message: "İşlem tipi silindi" };
   } catch {
     return { status: "error", message: "İşlem tipi silinemedi" };
+  }
+}
+
+export async function createServiceTargetPolicy(
+  _prevState: AdminActionState,
+  formData: FormData
+): Promise<AdminActionState> {
+  try {
+    const actor = await requireServiceTargetAccess();
+
+    const name = ((formData.get("name") as string | null)?.trim() ?? "");
+    const description = ((formData.get("description") as string | null)?.trim() ?? "") || null;
+    const submittedUnitId = ((formData.get("unitId") as string | null)?.trim() ?? "") || null;
+    const issueTemplateIdRaw = ((formData.get("issueTemplateId") as string | null)?.trim() ?? "");
+    const requestClassRaw = ((formData.get("requestClass") as string | null)?.trim() ?? "");
+    const priorityRaw = ((formData.get("priority") as string | null)?.trim() ?? "");
+    const metric = formData.get("metric") as ServiceTargetMetric;
+    const targetMinutes = Number(formData.get("targetMinutes") || 0);
+    const warningMinutesRaw = ((formData.get("warningMinutes") as string | null)?.trim() ?? "");
+    const warningMinutes = warningMinutesRaw ? Number(warningMinutesRaw) : null;
+    const pauseOnWaiting = parseBoolean(formData.get("pauseOnWaiting"));
+    const sortOrder = Number(formData.get("sortOrder") || 0);
+    const unitId = isUnitScopedServiceTargetActor(actor.role) ? actor.managedUnitId : submittedUnitId;
+
+    if (!name || !Object.values(ServiceTargetMetric).includes(metric)) {
+      return { status: "error", message: "Hedef adı ve hedef tipi zorunlu" };
+    }
+
+    if (!Number.isFinite(targetMinutes) || targetMinutes <= 0) {
+      return { status: "error", message: "Hedef süresi dakika olarak pozitif bir sayı olmalı" };
+    }
+
+    if (warningMinutes !== null && (!Number.isFinite(warningMinutes) || warningMinutes <= 0 || warningMinutes >= targetMinutes)) {
+      return { status: "error", message: "Uyarı süresi hedef süreden küçük pozitif bir dakika değeri olmalı" };
+    }
+
+    if (isUnitScopedServiceTargetActor(actor.role) && !unitId) {
+      return { status: "error", message: "Bu rol sadece kendi birimi için hedef tanımlayabilir" };
+    }
+
+    const issueTemplateId = issueTemplateIdRaw ? Number(issueTemplateIdRaw) : null;
+    const requestClass =
+      requestClassRaw && Object.values(RequestClass).includes(requestClassRaw as RequestClass)
+        ? (requestClassRaw as RequestClass)
+        : null;
+    const priority =
+      priorityRaw && Object.values(TicketPriority).includes(priorityRaw as TicketPriority)
+        ? (priorityRaw as TicketPriority)
+        : null;
+
+    await prisma.serviceTargetPolicy.create({
+      data: {
+        name,
+        description,
+        unitId,
+        issueTemplateId,
+        requestClass,
+        priority,
+        metric,
+        targetMinutes,
+        warningMinutes,
+        pauseOnWaiting,
+        sortOrder: Number.isFinite(sortOrder) ? sortOrder : 0,
+      },
+    });
+
+    revalidatePath("/admin");
+    return { status: "success", message: "Hizmet hedefi eklendi" };
+  } catch {
+    return { status: "error", message: "Hizmet hedefi eklenemedi" };
+  }
+}
+
+export async function updateServiceTargetPolicy(
+  _prevState: AdminActionState,
+  formData: FormData
+): Promise<AdminActionState> {
+  try {
+    const actor = await requireServiceTargetAccess();
+
+    const policyId = ((formData.get("policyId") as string | null)?.trim() ?? "");
+    const name = ((formData.get("name") as string | null)?.trim() ?? "");
+    const description = ((formData.get("description") as string | null)?.trim() ?? "") || null;
+    const submittedUnitId = ((formData.get("unitId") as string | null)?.trim() ?? "") || null;
+    const issueTemplateIdRaw = ((formData.get("issueTemplateId") as string | null)?.trim() ?? "");
+    const requestClassRaw = ((formData.get("requestClass") as string | null)?.trim() ?? "");
+    const priorityRaw = ((formData.get("priority") as string | null)?.trim() ?? "");
+    const metric = formData.get("metric") as ServiceTargetMetric;
+    const targetMinutes = Number(formData.get("targetMinutes") || 0);
+    const warningMinutesRaw = ((formData.get("warningMinutes") as string | null)?.trim() ?? "");
+    const warningMinutes = warningMinutesRaw ? Number(warningMinutesRaw) : null;
+    const pauseOnWaiting = parseBoolean(formData.get("pauseOnWaiting"));
+    const isActive = parseBoolean(formData.get("isActive"));
+    const sortOrder = Number(formData.get("sortOrder") || 0);
+
+    const existing = await prisma.serviceTargetPolicy.findUnique({
+      where: { id: policyId || "" },
+      select: { unitId: true },
+    });
+
+    if (!existing) {
+      return { status: "error", message: "Hizmet hedefi bulunamadı" };
+    }
+
+    if (isUnitScopedServiceTargetActor(actor.role) && existing.unitId !== null && existing.unitId !== actor.managedUnitId) {
+      return { status: "error", message: "Sadece kendi biriminize ait veya global hedefleri düzenleyebilirsiniz" };
+    }
+
+    const unitId = isUnitScopedServiceTargetActor(actor.role) ? actor.managedUnitId : submittedUnitId;
+
+    if (!name || !Object.values(ServiceTargetMetric).includes(metric)) {
+      return { status: "error", message: "Hedef adı ve hedef tipi zorunlu" };
+    }
+
+    if (!Number.isFinite(targetMinutes) || targetMinutes <= 0) {
+      return { status: "error", message: "Hedef süresi dakika olarak pozitif bir sayı olmalı" };
+    }
+
+    if (warningMinutes !== null && (!Number.isFinite(warningMinutes) || warningMinutes <= 0 || warningMinutes >= targetMinutes)) {
+      return { status: "error", message: "Uyarı süresi hedef süreden küçük pozitif bir dakika değeri olmalı" };
+    }
+
+    const issueTemplateId = issueTemplateIdRaw ? Number(issueTemplateIdRaw) : null;
+    const requestClass =
+      requestClassRaw && Object.values(RequestClass).includes(requestClassRaw as RequestClass)
+        ? (requestClassRaw as RequestClass)
+        : null;
+    const priority =
+      priorityRaw && Object.values(TicketPriority).includes(priorityRaw as TicketPriority)
+        ? (priorityRaw as TicketPriority)
+        : null;
+
+    await prisma.serviceTargetPolicy.update({
+      where: { id: policyId },
+      data: {
+        name,
+        description,
+        unitId,
+        issueTemplateId,
+        requestClass,
+        priority,
+        metric,
+        targetMinutes,
+        warningMinutes,
+        pauseOnWaiting,
+        isActive,
+        sortOrder: Number.isFinite(sortOrder) ? sortOrder : 0,
+      },
+    });
+
+    revalidatePath("/admin");
+    return { status: "success", message: "Hizmet hedefi güncellendi" };
+  } catch {
+    return { status: "error", message: "Hizmet hedefi güncellenemedi" };
+  }
+}
+
+export async function deleteServiceTargetPolicy(
+  _prevState: AdminActionState,
+  formData: FormData
+): Promise<AdminActionState> {
+  try {
+    const actor = await requireServiceTargetAccess();
+    const policyId = ((formData.get("policyId") as string | null)?.trim() ?? "");
+
+    if (!policyId) {
+      return { status: "error", message: "Hizmet hedefi seçilmedi" };
+    }
+
+    const existing = await prisma.serviceTargetPolicy.findUnique({
+      where: { id: policyId },
+      select: { unitId: true },
+    });
+
+    if (!existing) {
+      return { status: "error", message: "Hizmet hedefi bulunamadı" };
+    }
+
+    if (isUnitScopedServiceTargetActor(actor.role) && existing.unitId !== actor.managedUnitId) {
+      return { status: "error", message: "Sadece kendi biriminize ait hedefleri silebilirsiniz" };
+    }
+
+    await prisma.serviceTargetPolicy.delete({
+      where: { id: policyId },
+    });
+
+    revalidatePath("/admin");
+    return { status: "success", message: "Hizmet hedefi silindi" };
+  } catch {
+    return { status: "error", message: "Hizmet hedefi silinemedi" };
+  }
+}
+
+export async function importUsersFromExcel(
+  _prevState: ImportActionState,
+  formData: FormData
+): Promise<ImportActionState> {
+  try {
+    await requireImportAccess();
+
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      return { status: "error", message: "İçe aktarılacak Excel dosyasını seçin" };
+    }
+
+    if (!file.name.toLocaleLowerCase("tr-TR").endsWith(".xlsx")) {
+      return { status: "error", message: "Lütfen .xlsx uzantılı Excel dosyası yükleyin" };
+    }
+
+    const parsed = await parseUserImportWorkbook(await file.arrayBuffer());
+    const errors = [...parsed.errors];
+
+    if (parsed.rows.length === 0) {
+      return { status: "error", message: "Excel dosyasında içe aktarılacak satır bulunamadı" };
+    }
+
+    const emailRows = new Map<string, number>();
+    const importEmails = new Set<string>();
+
+    for (const row of parsed.rows) {
+      const email = normalizeEmail(row.email);
+      if (email) {
+        importEmails.add(email);
+        const previousRow = emailRows.get(email);
+        if (previousRow) {
+          errors.push(`Satır ${row.rowNumber}: Bu e-posta satır ${previousRow} ile tekrar ediyor.`);
+        } else {
+          emailRows.set(email, row.rowNumber);
+        }
+      }
+    }
+
+    const units = await prisma.unit.findMany({
+      select: { id: true, name: true },
+    });
+    const unitByName = new Map(units.map((unit) => [normalizeLookup(unit.name), unit]));
+
+    const lookupEmails = [...importEmails];
+    const existingUsers = lookupEmails.length
+      ? await prisma.user.findMany({
+          where: { email: { in: lookupEmails } },
+          select: { id: true, email: true },
+        })
+      : [];
+    const existingUserByEmail = new Map(existingUsers.map((user) => [normalizeEmail(user.email), user]));
+
+    const preparedRows: Array<{
+      fullName: string;
+      email: string;
+      password: string;
+      role: UserRole;
+      unitId: string | null;
+      isActive: boolean;
+      existingUserId: string | null;
+    }> = [];
+
+    for (const row of parsed.rows) {
+      const email = normalizeEmail(row.email);
+      const role = parseImportRole(row.role);
+      const isActive = parseImportBoolean(row.isActive);
+      const unitName = normalizeLookup(row.unitName);
+      const unit = unitName ? unitByName.get(unitName) : null;
+      const existingUser = existingUserByEmail.get(email) ?? null;
+      const fullName = row.fullName.trim();
+      const password = row.password.trim();
+
+      if (!email.includes("@")) {
+        errors.push(`Satır ${row.rowNumber}: E-posta geçerli görünmüyor.`);
+      }
+
+      if (!fullName) {
+        errors.push(`Satır ${row.rowNumber}: Ad Soyad zorunlu.`);
+      }
+
+      if (!role) {
+        errors.push(`Satır ${row.rowNumber}: Rol geçersiz. USER, MANAGER, UNIT_MANAGER, DIRECTOR veya ADMIN kullanın.`);
+      }
+
+      if (isActive === null) {
+        errors.push(`Satır ${row.rowNumber}: Aktif Mi alanı Evet/Hayır olmalı.`);
+      }
+
+      if (unitName && !unit) {
+        errors.push(`Satır ${row.rowNumber}: "${row.unitName}" departmanı bulunamadı.`);
+      }
+
+      if (!existingUser && password.length < 4) {
+        errors.push(`Satır ${row.rowNumber}: Yeni kullanıcı için en az 4 karakterli geçici şifre zorunlu.`);
+      }
+
+      if (password && password.length < 4) {
+        errors.push(`Satır ${row.rowNumber}: Geçici şifre en az 4 karakter olmalı.`);
+      }
+
+      if (role && isActive !== null) {
+        preparedRows.push({
+          fullName,
+          email,
+          password,
+          role,
+          unitId: unit?.id ?? null,
+          isActive,
+          existingUserId: existingUser?.id ?? null,
+        });
+      }
+    }
+
+    if (errors.length > 0) {
+      return {
+        status: "error",
+        message: "İçe aktarma başlamadı. Önce Excel dosyasındaki hataları düzeltin.",
+        summary: {
+          totalRows: parsed.rows.length,
+          created: 0,
+          updated: 0,
+          skipped: 0,
+          errors: errors.slice(0, 80),
+        },
+      };
+    }
+
+    let created = 0;
+    let updated = 0;
+
+    await prisma.$transaction(async (tx) => {
+      const userIdByEmail = new Map<string, string>();
+
+      for (const row of preparedRows) {
+        const data = {
+          fullName: row.fullName,
+          role: row.role,
+          unitId: row.unitId,
+          isActive: row.isActive,
+          ...(row.password ? { passwordHash: hashPassword(row.password) } : {}),
+        };
+
+        if (row.existingUserId) {
+          const user = await tx.user.update({
+            where: { id: row.existingUserId },
+            data,
+            select: { id: true },
+          });
+          userIdByEmail.set(row.email, user.id);
+          updated += 1;
+        } else {
+          const user = await tx.user.create({
+            data: {
+              email: row.email,
+              ...data,
+              passwordHash: hashPassword(row.password),
+            },
+            select: { id: true },
+          });
+          userIdByEmail.set(row.email, user.id);
+          created += 1;
+        }
+      }
+
+      const allUsers = await tx.user.findMany({
+        where: { email: { in: lookupEmails } },
+        select: { id: true, email: true },
+      });
+
+      for (const user of allUsers) {
+        userIdByEmail.set(normalizeEmail(user.email), user.id);
+      }
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/admin/users");
+    revalidatePath("/");
+
+    return {
+      status: "success",
+      message: `${created} kullanıcı oluşturuldu, ${updated} kullanıcı güncellendi.`,
+      summary: {
+        totalRows: parsed.rows.length,
+        created,
+        updated,
+        skipped: 0,
+        errors: [],
+      },
+    };
+  } catch (error) {
+    console.error("User import failed", error);
+    return {
+      status: "error",
+      message: error instanceof Error ? `İçe aktarma tamamlanamadı: ${error.message}` : "İçe aktarma tamamlanamadı",
+    };
+  }
+}
+
+export async function saveRolePermissions(
+  _prevState: AdminActionState,
+  formData: FormData
+): Promise<AdminActionState> {
+  try {
+    await requireGlobalSettingsAccess();
+
+    const validPermissionKeys = new Set(permissionDefinitions.map((permission) => permission.key));
+    const roles = Object.values(UserRole);
+
+    await prisma.$transaction(async (tx) => {
+      for (const role of roles) {
+        for (const permissionKey of validPermissionKeys) {
+          const enabled = formData.get(`permission:${role}:${permissionKey}`) === "on";
+          await tx.rolePermission.upsert({
+            where: {
+              role_permissionKey: {
+                role,
+                permissionKey,
+              },
+            },
+            update: {
+              enabled,
+            },
+            create: {
+              role,
+              permissionKey,
+              enabled,
+            },
+          });
+        }
+      }
+    });
+
+    revalidatePath("/admin");
+    return { status: "success", message: "Rol yetkileri kaydedildi" };
+  } catch {
+    return { status: "error", message: "Rol yetkileri kaydedilemedi" };
   }
 }
 

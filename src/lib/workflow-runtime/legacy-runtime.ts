@@ -1,4 +1,4 @@
-import { Prisma, TicketBusinessStatus, TicketRequestModel } from "@prisma/client";
+import { TicketBusinessStatus, TicketRequestModel } from "@prisma/client";
 import { buildTicketProcessPlan, initializeTicketProcess } from "@/lib/process-flow";
 import type { TicketRuntimeInitializer } from "@/lib/workflow-runtime/types";
 

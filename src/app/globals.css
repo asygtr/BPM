@@ -1,37 +1,5 @@
 @import "tailwindcss";
 
-@font-face {
-  font-family: "Sansation";
-  src: url("/fonts/Sansation_Regular.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Sansation";
-  src: url("/fonts/Sansation_Italic.ttf") format("truetype");
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Sansation";
-  src: url("/fonts/Sansation_Bold.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Sansation";
-  src: url("/fonts/Sansation_Bold_Italic.ttf") format("truetype");
-  font-style: italic;
-  font-weight: 700;
-  font-display: swap;
-}
-
 :root {
   --color-background: 36 27% 96%;
   --color-foreground: 219 36% 14%;
@@ -70,15 +38,15 @@
   --radius-md: 10px;
   --radius-lg: 0px;
   --radius-xl: 0px;
-  --motion-fast: 150ms;
-  --motion-base: 220ms;
-  --motion-slow: 320ms;
-  --motion-page: 380ms;
-  --motion-list: 260ms;
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 240ms;
+  --motion-page: 280ms;
+  --motion-list: 200ms;
   --ease-standard: cubic-bezier(0.22, 0, 0.18, 1);
   --ease-emphasized: cubic-bezier(0.22, 0.72, 0, 1);
-  --font-sans: "Sansation", var(--font-jakarta-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-roboto), system-ui, sans-serif;
+  --font-mono: "Consolas", "Courier New", monospace;
 }
 
 .dark {
@@ -139,7 +107,7 @@
   --color-ring: var(--color-ring);
   --color-sidebar: var(--color-sidebar);
   --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-mono: var(--font-mono);
 }
 
 html {
@@ -243,7 +211,7 @@ body {
   background: linear-gradient(180deg, hsl(var(--surface-hover)), hsl(var(--color-accent) / 0.18));
   border-color: hsl(var(--color-primary) / 0.2);
   box-shadow: var(--shadow-sm);
-  transform: translate3d(0, -1px, 0);
+  transform: translate3d(0, -0.5px, 0);
 }
 
 .focus-ring {
@@ -384,11 +352,10 @@ body {
     transform var(--motion-list) var(--ease-standard),
     border-color var(--motion-list) var(--ease-standard),
     background-color var(--motion-list) var(--ease-standard);
-  will-change: transform;
 }
 
 .motion-card:hover {
-  transform: translate3d(0, -1px, 0);
+  transform: translate3d(0, -0.5px, 0);
   box-shadow: var(--shadow-sm);
 }
 

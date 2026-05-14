@@ -24,10 +24,22 @@ interface User {
 interface UnitsTableProps {
   units: Unit[];
   users: User[];
+  canEditUnits: boolean;
+  canCreateUnits: boolean;
+  canDeleteUnits: boolean;
+  canManageLeadershipAssignments: boolean;
   canManageAllUnits: boolean;
 }
 
-export function UnitsTable({ units, users, canManageAllUnits }: UnitsTableProps) {
+export function UnitsTable({
+  units,
+  users,
+  canEditUnits,
+  canCreateUnits,
+  canDeleteUnits,
+  canManageLeadershipAssignments,
+  canManageAllUnits,
+}: UnitsTableProps) {
   const [showCreateForm, setShowCreateForm] = useState(false);
 
   return (
@@ -43,7 +55,7 @@ export function UnitsTable({ units, users, canManageAllUnits }: UnitsTableProps)
               Departmanları, sorumlularını ve müdür atamalarını bu alandan yönetin.
             </p>
           </div>
-          {canManageAllUnits ? (
+          {canCreateUnits ? (
             <button
               type="button"
               onClick={() => setShowCreateForm((value) => !value)}
@@ -57,11 +69,19 @@ export function UnitsTable({ units, users, canManageAllUnits }: UnitsTableProps)
         <p className="mt-4 text-sm text-muted-foreground">Toplam {units.length} departman kayıtlı.</p>
       </section>
 
-      {canManageAllUnits && showCreateForm ? <CreateUnitForm users={users} onCancel={() => setShowCreateForm(false)} /> : null}
+      {canCreateUnits && showCreateForm ? <CreateUnitForm users={users} onCancel={() => setShowCreateForm(false)} /> : null}
 
       <div className="grid gap-4 xl:grid-cols-2">
         {units.map((unit) => (
-          <UnitCard key={unit.id} unit={unit} users={users} canManageAllUnits={canManageAllUnits} />
+          <UnitCard
+            key={unit.id}
+            unit={unit}
+            users={users}
+            canEditUnits={canEditUnits}
+            canDeleteUnits={canDeleteUnits}
+            canManageLeadershipAssignments={canManageLeadershipAssignments}
+            canManageAllUnits={canManageAllUnits}
+          />
         ))}
         {units.length === 0 ? (
           <div className="surface-1 rounded-[var(--radius-xl)] border p-8 text-center text-sm text-muted-foreground">
@@ -128,7 +148,21 @@ function CreateUnitForm({ users, onCancel }: { users: User[]; onCancel: () => vo
   );
 }
 
-function UnitCard({ unit, users, canManageAllUnits }: { unit: Unit; users: User[]; canManageAllUnits: boolean }) {
+function UnitCard({
+  unit,
+  users,
+  canEditUnits,
+  canDeleteUnits,
+  canManageLeadershipAssignments,
+  canManageAllUnits,
+}: {
+  unit: Unit;
+  users: User[];
+  canEditUnits: boolean;
+  canDeleteUnits: boolean;
+  canManageLeadershipAssignments: boolean;
+  canManageAllUnits: boolean;
+}) {
   const [isEditing, setIsEditing] = useState(false);
   const [state, action] = useActionState<AdminActionState, FormData>(updateUnit, { status: "idle" });
   const [deleteState, deleteAction] = useActionState<AdminActionState, FormData>(deleteUnit, { status: "idle" });
@@ -161,17 +195,19 @@ function UnitCard({ unit, users, canManageAllUnits }: { unit: Unit; users: User[
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsEditing((value) => !value)}
-          className="inline-flex items-center gap-2 rounded-[var(--radius-md)] border border-border/70 px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
-        >
-          <PencilLine className="h-4 w-4" />
-          {isEditing ? "Düzenlemeyi kapat" : "Düzenle"}
-        </button>
+        {canEditUnits ? (
+          <button
+            type="button"
+            onClick={() => setIsEditing((value) => !value)}
+            className="inline-flex items-center gap-2 rounded-[var(--radius-md)] border border-border/70 px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
+          >
+            <PencilLine className="h-4 w-4" />
+            {isEditing ? "Düzenlemeyi kapat" : "Düzenle"}
+          </button>
+        ) : null}
       </div>
 
-      {isEditing ? (
+      {canEditUnits && isEditing ? (
         <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(240px,1fr)]">
           <form action={action} className="space-y-4 rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4">
             <input type="hidden" name="unitId" value={unit.id} />
@@ -179,26 +215,39 @@ function UnitCard({ unit, users, canManageAllUnits }: { unit: Unit; users: User[
               <Field label="Departman adı">
                 <input type="text" name="name" defaultValue={unit.name} required className="native-field" />
               </Field>
-              <Field label="Departman yöneticisi">
-                <select name="managerId" defaultValue={unit.managerId ?? ""} required className="native-select">
-                  <option value="">Departman yöneticisi seçin</option>
-                  {users.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.fullName}
-                    </option>
-                    ))}
-                </select>
-              </Field>
-              <Field label="Müdür">
-                <select name="managerApproverId" defaultValue={unit.managerApproverId ?? ""} className="native-select">
-                  <option value="">Müdür seçin</option>
-                  {users.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.fullName}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              {canManageLeadershipAssignments ? (
+                <>
+                  <Field label="Departman yöneticisi">
+                    <select name="managerId" defaultValue={unit.managerId ?? ""} required className="native-select">
+                      <option value="">Departman yöneticisi seçin</option>
+                      {users.map((user) => (
+                        <option key={user.id} value={user.id}>
+                          {user.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Müdür">
+                    <select name="managerApproverId" defaultValue={unit.managerApproverId ?? ""} className="native-select">
+                      <option value="">Müdür seçin</option>
+                      {users.map((user) => (
+                        <option key={user.id} value={user.id}>
+                          {user.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </>
+              ) : (
+                <>
+                  <Field label="Departman yöneticisi">
+                    <input type="text" value={unit.managerName ?? "Yönetici atanmadı"} readOnly className="native-field opacity-80" />
+                  </Field>
+                  <Field label="Müdür">
+                    <input type="text" value={unit.managerApproverName ?? "Müdür tanımlanmadı"} readOnly className="native-field opacity-80" />
+                  </Field>
+                </>
+              )}
             </div>
             <Field label="Açıklama">
               <input type="text" name="description" defaultValue={unit.description ?? ""} className="native-field" />
@@ -215,7 +264,7 @@ function UnitCard({ unit, users, canManageAllUnits }: { unit: Unit; users: User[
             </div>
           </form>
 
-          {canManageAllUnits ? (
+          {canDeleteUnits ? (
             <form action={deleteAction} className="space-y-3 rounded-[var(--radius-lg)] border border-rose-200 bg-rose-50 p-4">
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-rose-800">Departmanı sil</p>

@@ -1,4 +1,4 @@
-import { Prisma, RequestClass, TicketPriority, TicketStatus, UserRole } from "@prisma/client";
+import { Prisma, RequestClass, ServiceTargetStatus, TicketPriority, TicketStatus, UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getReportScopeWhere, isUnitManagerRole } from "@/lib/permissions";
 
@@ -80,6 +80,7 @@ export type DrilldownRow = {
   requestClassLabel: string;
   createdAt: string;
   resolvedAt: string;
+  serviceTargetStatus?: string;
   href: string;
 };
 
@@ -108,6 +109,7 @@ type ReportTicket = Prisma.TicketGetPayload<{
     issueGroup: { select: { id: true; name: true } };
     issueTemplate: { select: { id: true; title: true; requestClass: true } };
     events: { select: { type: true; createdAt: true } };
+    serviceTargets: { select: { status: true; dueAt: true } };
   };
 }>;
 
@@ -281,6 +283,7 @@ export async function getScopedReportsData(filters: ReportFilterValues, actor: R
       issueGroup: { select: { id: true, name: true } },
       issueTemplate: { select: { id: true, title: true, requestClass: true } },
       events: { select: { type: true, createdAt: true } },
+      serviceTargets: { select: { status: true, dueAt: true } },
     },
     orderBy: { createdAt: "desc" },
     take: 800,
@@ -305,6 +308,7 @@ export async function getScopedReportExportRows(filters: ReportFilterValues, act
       targetUnit: { select: { name: true } },
       issueGroup: { select: { name: true } },
       issueTemplate: { select: { requestClass: true } },
+      serviceTargets: { select: { status: true, dueAt: true } },
     },
     orderBy: { createdAt: "desc" },
     take: 2000,
@@ -322,6 +326,7 @@ export async function getScopedReportExportRows(filters: ReportFilterValues, act
     priority: priorityLabel(ticket.priority),
     createdAt: formatDateTime(ticket.createdAt),
     resolvedAt: ticket.resolvedAt ? formatDateTime(ticket.resolvedAt) : "-",
+    serviceTargetStatus: summarizeServiceTargetStatus(ticket.serviceTargets),
   }));
 }
 
@@ -382,6 +387,13 @@ function buildReportsData(tickets: ReportTicket[]): ReportsData {
   const urgentTickets = tickets.filter((ticket) => ticket.priority === TicketPriority.URGENT);
   const resolvedTickets = tickets.filter((ticket) => ticket.resolvedAt);
   const reopenedTickets = tickets.filter((ticket) => ticket.events.some((event) => event.type === "TICKET_REOPENED"));
+  const ticketsWithTargets = tickets.filter((ticket) => ticket.serviceTargets.length > 0);
+  const targetCompliantTickets = ticketsWithTargets.filter((ticket) =>
+    ticket.serviceTargets.every((target) => target.status === ServiceTargetStatus.MET || target.status === ServiceTargetStatus.CANCELLED),
+  );
+  const breachedTargetTickets = ticketsWithTargets.filter((ticket) =>
+    ticket.serviceTargets.some((target) => target.status === ServiceTargetStatus.BREACHED || isOpenTargetBreached(target)),
+  );
   const avgResolutionHours = resolvedTickets.length
     ? Math.round(
         resolvedTickets.reduce((sum, ticket) => sum + ((ticket.resolvedAt?.getTime() ?? ticket.createdAt.getTime()) - ticket.createdAt.getTime()) / 3600000, 0) /
@@ -431,6 +443,7 @@ function buildReportsData(tickets: ReportTicket[]): ReportsData {
     requestClassLabel: requestClassLabel(ticket.issueTemplate?.requestClass ?? null),
     createdAt: formatDateTime(ticket.createdAt),
     resolvedAt: ticket.resolvedAt ? formatDateTime(ticket.resolvedAt) : "-",
+    serviceTargetStatus: summarizeServiceTargetStatus(ticket.serviceTargets),
     href: `/incoming-tickets?ticket=${ticket.id}`,
   }));
 
@@ -441,6 +454,12 @@ function buildReportsData(tickets: ReportTicket[]): ReportsData {
       { label: "Acil kayıt", value: String(urgentTickets.length), hint: "Önceliği yüksek kayıtlar" },
       { label: "Yeniden açılan", value: String(reopenedTickets.length), hint: "Takip gerektiren kayıtlar" },
       { label: "Ort. çözüm süresi", value: `${avgResolutionHours} sa`, hint: "Çözülen kayıt ortalaması" },
+      {
+        label: "Hedef uyumu",
+        value: ticketsWithTargets.length ? `%${Math.round((targetCompliantTickets.length / ticketsWithTargets.length) * 100)}` : "-",
+        hint: "Hizmet hedefi tanımlı kayıtlar içinde zamanında tamamlananlar",
+      },
+      { label: "Geciken hedef", value: String(breachedTargetTickets.length), hint: "Hedef süresi aşılmış kayıtlar" },
     ],
     statusDistribution,
     priorityDistribution,
@@ -450,6 +469,27 @@ function buildReportsData(tickets: ReportTicket[]): ReportsData {
     recentResolutions,
     drilldown,
   };
+}
+
+function isOpenTargetBreached(target: { status: ServiceTargetStatus; dueAt: Date }) {
+  return (
+    target.status === ServiceTargetStatus.RUNNING &&
+    target.dueAt.getTime() < Date.now()
+  );
+}
+
+function summarizeServiceTargetStatus(targets: Array<{ status: ServiceTargetStatus; dueAt: Date }>) {
+  if (targets.length === 0) return "-";
+  if (targets.some((target) => target.status === ServiceTargetStatus.BREACHED || isOpenTargetBreached(target))) {
+    return "Hedef aşıldı";
+  }
+  if (targets.every((target) => target.status === ServiceTargetStatus.MET || target.status === ServiceTargetStatus.CANCELLED)) {
+    return "Hedef içinde";
+  }
+  if (targets.some((target) => target.status === ServiceTargetStatus.PAUSED)) {
+    return "Beklemede";
+  }
+  return "Süre içinde";
 }
 
 function buildTrend(tickets: ReportTicket[]) {

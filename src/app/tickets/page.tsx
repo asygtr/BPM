@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { canManageTicketUpdate, canViewOutgoingTickets, getOutgoingTicketWhere } from "@/lib/permissions";
 import { getLeaveManagerStatusSummary } from "@/lib/leave";
 import { getHedefSureOzeti } from "@/lib/hedef-sure";
+import { getPrimaryServiceTargetSummary, getTicketServiceTargetSummaries } from "@/lib/service-targets";
 import { buildApprovalProgress } from "@/lib/approval-chain";
 import type { Prisma } from "@prisma/client";
 import { TicketAssignmentMode, TicketEventVisibility } from "@prisma/client";
@@ -94,6 +95,15 @@ export default async function TicketsPage({
       leaveRequest: {
         select: {
           gateStatus: true,
+        },
+      },
+      serviceTargets: {
+        include: {
+          policy: {
+            select: {
+              pauseOnWaiting: true,
+            },
+          },
         },
       },
     },
@@ -202,6 +212,15 @@ export default async function TicketsPage({
             orderBy: { createdAt: "desc" },
             take: 20,
           },
+          serviceTargets: {
+            include: {
+              policy: {
+                select: {
+                  pauseOnWaiting: true,
+                },
+              },
+            },
+          },
         },
       })
     : null;
@@ -287,6 +306,15 @@ export default async function TicketsPage({
           };
         };
       };
+      serviceTargets: {
+        include: {
+          policy: {
+            select: {
+              pauseOnWaiting: true;
+            };
+          };
+        };
+      };
     };
   }>;
 
@@ -342,6 +370,7 @@ export default async function TicketsPage({
         templateSlug: ticket.issueTemplate?.slug ?? null,
       }),
       intakeEntries: formatIntakeEntries(ticket.intakeDataJson),
+      serviceTargets: getTicketServiceTargetSummaries(ticket.serviceTargets),
     };
   }
 
@@ -407,15 +436,18 @@ export default async function TicketsPage({
               })
             : null,
           businessStatus: ticket.businessStatus,
-          hedefSure: getHedefSureOzeti({
-            createdAt: ticket.createdAt,
-            durum: ticket.status,
-            priority: ticket.priority,
-            requestClass: ticket.issueTemplate?.requestClass ?? null,
-            templateSlug: ticket.issueTemplate?.slug ?? null,
-          }),
+          hedefSure:
+            getPrimaryServiceTargetSummary(ticket.serviceTargets) ??
+            getHedefSureOzeti({
+              createdAt: ticket.createdAt,
+              durum: ticket.status,
+              priority: ticket.priority,
+              requestClass: ticket.issueTemplate?.requestClass ?? null,
+              templateSlug: ticket.issueTemplate?.slug ?? null,
+            }),
           approvalFlow: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.approvalFlow : null,
           intakeEntries: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.intakeEntries : [],
+          serviceTargets: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.serviceTargets : getTicketServiceTargetSummaries(ticket.serviceTargets),
           updates: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.updates : [],
           timeline: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.timeline : [],
           canReopen: ticket.status === "CLOSED",

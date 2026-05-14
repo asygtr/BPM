@@ -1,7 +1,6 @@
 "use server";
 
-import { LeaveDuration, LeaveGateStatus, LeaveType, Prisma, TicketAssignmentMode, TicketBusinessStatus, TicketEventVisibility, TicketPriority, TicketRequestModel, TicketStatus, UserRole } from "@prisma/client";
-import { revalidatePath } from "next/cache";
+import { LeaveDuration, LeaveGateStatus, LeaveType, Prisma, RequestClass, TicketAssignmentMode, TicketBusinessStatus, TicketEventVisibility, TicketPriority, TicketRequestModel, TicketStatus, UserRole } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAuthSession } from "@/lib/auth-options";
@@ -16,48 +15,23 @@ import {
   reassignActiveTicketWork,
   reopenTicketWorkStep,
 } from "@/lib/process-flow";
-import { sendTicketActivityNotification, sendTicketCreatedNotification } from "@/lib/ticket-notifications";
+import { sendTicketCreatedNotification } from "@/lib/ticket-notifications";
 import { createUserNotifications } from "@/lib/user-notifications";
 import { getOwnershipCooldownState, TICKET_OWNERSHIP_COOLDOWN_MINUTES } from "@/lib/ticket-ownership";
 import { initializeTicketWorkflowRuntime } from "@/lib/workflow-runtime";
 import { extractAssessmentAnswers, submitAssessmentAnswers } from "@/lib/workflow-runtime/assessment-service";
 import { releaseDependentTasksForProcessStep } from "@/lib/workflow-runtime/dependency-service";
 import { activateWorkflowTransitions } from "@/lib/workflow-runtime/transition-service";
-
-async function allocateTicketNoFromTx(tx: Prisma.TransactionClient) {
-  const [latestTicket, counter] = await Promise.all([
-    tx.ticket.findFirst({
-      select: { ticketNo: true },
-      orderBy: { ticketNo: "desc" },
-    }),
-    tx.ticketCounter.upsert({
-      where: { key: "TICKET" },
-      update: {},
-      create: {
-        key: "TICKET",
-        value: 0,
-      },
-    }),
-  ]);
-
-  const latestIssuedNo = latestTicket?.ticketNo
-    ? Number.parseInt(latestTicket.ticketNo.replace("TKT-", ""), 10) || 0
-    : 0;
-  const nextValue = Math.max(counter.value, latestIssuedNo) + 1;
-
-  await tx.ticketCounter.update({
-    where: { key: "TICKET" },
-    data: { value: nextValue },
-  });
-
-  return `TKT-${String(nextValue).padStart(4, "0")}`;
-}
-
-async function allocateTicketNo() {
-  return prisma.$transaction(async (tx) => {
-    return allocateTicketNoFromTx(tx);
-  });
-}
+import { createOperationalNotifications, getStatusLabel, notifyTicketParticipants, resolveOperationTypeLabel, revalidateTicketPages } from "@/lib/ticket-action-support";
+import { allocateTicketNo, allocateTicketNoFromTx, extractIntakeData, getAssignmentMode, getDefaultTicketPriority } from "@/lib/ticket-intake";
+import {
+  cancelTicketServiceTargets,
+  createTicketServiceTargets,
+  markTicketFirstResponseTarget,
+  markTicketResolutionTarget,
+  pauseTicketServiceTargets,
+  resumeTicketServiceTargets,
+} from "@/lib/service-targets";
 
 const createTicketSchema = z
   .object({
@@ -84,239 +58,10 @@ const createTicketSchema = z
     }
   });
 
-type IntakeFieldDefinition = {
-  key: string;
-  label?: string;
-  type?: string;
-  required?: boolean;
-};
-
-function parseJsonRecord(value: Prisma.JsonValue | null | undefined) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-
-  return value as Record<string, Prisma.JsonValue>;
-}
-
-function getIntakeFieldDefinitions(schema: Prisma.JsonValue | null | undefined): IntakeFieldDefinition[] {
-  const record = parseJsonRecord(schema);
-  const fields = record?.fields;
-  if (!Array.isArray(fields)) {
-    return [];
-  }
-
-  const definitions: IntakeFieldDefinition[] = [];
-
-  for (const field of fields) {
-    if (!field || typeof field !== "object" || Array.isArray(field)) {
-      continue;
-    }
-
-    const normalized = field as Record<string, Prisma.JsonValue>;
-    const key = typeof normalized.key === "string" ? normalized.key.trim() : "";
-    if (!key) {
-      continue;
-    }
-
-    definitions.push({
-      key,
-      label: typeof normalized.label === "string" ? normalized.label : undefined,
-      type: typeof normalized.type === "string" ? normalized.type : undefined,
-      required: Boolean(normalized.required),
-    });
-  }
-
-  return definitions;
-}
-
-function parseIntakeFieldValue(raw: string, type: string | undefined) {
-  const trimmed = raw.trim();
-
-  if (!trimmed) {
-    return "";
-  }
-
-  if (type === "boolean") {
-    return trimmed === "true";
-  }
-
-  if (type === "number") {
-    const numeric = Number(trimmed);
-    return Number.isFinite(numeric) ? numeric : trimmed;
-  }
-
-  return trimmed;
-}
-
-function extractIntakeData(formData: FormData, schema: Prisma.JsonValue | null | undefined) {
-  const fieldDefinitions = getIntakeFieldDefinitions(schema);
-  if (fieldDefinitions.length === 0) {
-    return {
-      intakeData: null as Prisma.InputJsonValue | null,
-      errorMessage: null as string | null,
-    };
-  }
-
-  const intakeData: Record<string, string | boolean | number> = {};
-
-  for (const field of fieldDefinitions) {
-    const rawValue = formData.get(`intake:${field.key}`);
-    const normalized = typeof rawValue === "string" ? rawValue.trim() : "";
-
-    if (field.required && !normalized) {
-      return {
-        intakeData: null,
-        errorMessage: `${field.label ?? field.key} alanı zorunlu.`,
-      };
-    }
-
-    if (!normalized) {
-      continue;
-    }
-
-    intakeData[field.key] = parseIntakeFieldValue(normalized, field.type);
-  }
-
-  return {
-    intakeData: Object.keys(intakeData).length > 0 ? (intakeData as Prisma.InputJsonValue) : null,
-    errorMessage: null,
-  };
-}
-
 export type TicketActionState = {
   status: "idle" | "success" | "error";
   message?: string;
 };
-
-function getStatusLabel(status: TicketStatus) {
-  const labels: Record<TicketStatus, string> = {
-    [TicketStatus.NEW]: "Yeni",
-    [TicketStatus.ON_APPROVAL]: "Onay bekliyor",
-    [TicketStatus.APPROVED]: "Yönlendirildi",
-    [TicketStatus.IN_PROGRESS]: "İşlemde",
-    [TicketStatus.WAITING]: "Beklemede",
-    [TicketStatus.RESOLVED]: "Tamamlandı",
-    [TicketStatus.REJECTED]: "Reddedildi",
-    [TicketStatus.CLOSED]: "Kapandı",
-  };
-
-  return labels[status];
-}
-
-function getAssignmentMode(params: {
-  isLeaveRequest: boolean;
-  targetUnitId?: string | null;
-  targetAssigneeId?: string | null;
-}) {
-  if (params.isLeaveRequest) {
-    return TicketAssignmentMode.UNIT_QUEUE;
-  }
-
-  if (params.targetUnitId && !params.targetAssigneeId) {
-    return TicketAssignmentMode.UNIT_QUEUE;
-  }
-
-  return TicketAssignmentMode.DIRECT;
-}
-
-async function notifyTicketParticipants(params: {
-  ticketId: string;
-  actorName: string;
-  summary: string;
-}) {
-  const ticket = await prisma.ticket.findUnique({
-    where: { id: params.ticketId },
-    select: {
-      ticketNo: true,
-      title: true,
-      customIssueText: true,
-      status: true,
-      requester: {
-        select: {
-          fullName: true,
-          email: true,
-        },
-      },
-      assignee: {
-        select: {
-          fullName: true,
-          email: true,
-        },
-      },
-    },
-  });
-
-  if (!ticket) {
-    return;
-  }
-
-  await sendTicketActivityNotification({
-    ticketNo: ticket.ticketNo,
-    title: ticket.customIssueText || ticket.title,
-    status: ticket.status,
-    actorName: params.actorName,
-    summary: params.summary,
-    requester: ticket.requester,
-    assignee: ticket.assignee,
-  });
-}
-
-async function resolveOperationTypeLabel(code: string | null | undefined) {
-  const normalizedCode = code?.trim() ?? "";
-  if (!normalizedCode) {
-    return null;
-  }
-
-  const operationType = await prisma.operationType.findUnique({
-    where: { code: normalizedCode },
-    select: { label: true },
-  });
-
-  return operationType?.label ?? normalizedCode;
-}
-
-async function createOperationalNotifications(tx: Prisma.TransactionClient, params: {
-  ticketId: string;
-  ticketNo: string;
-  targetUnitId?: string | null;
-  requesterId: string;
-  requesterName: string;
-  managerId?: string | null;
-  actingUserName: string;
-  assigneeId?: string | null;
-  actionLabel: string;
-  requesterDescription: string;
-  managerDescription?: string;
-  assigneeDescription?: string;
-  requesterTitle?: string;
-  managerTitle?: string;
-  assigneeTitle?: string;
-}) {
-  await createUserNotifications(tx, [
-    {
-      userId: params.requesterId,
-      ticketId: params.ticketId,
-      title: params.requesterTitle ?? `${params.ticketNo} güncellendi`,
-      description: params.requesterDescription,
-      href: `/tickets?ticket=${params.ticketId}`,
-    },
-    {
-      userId: params.managerId,
-      ticketId: params.ticketId,
-      title: params.managerTitle ?? `${params.ticketNo} ${params.actionLabel}`,
-      description: params.managerDescription ?? `${params.actingUserName} kayıt üzerinde işlem yaptı.`,
-      href: `/incoming-tickets?ticket=${params.ticketId}`,
-    },
-    {
-      userId: params.assigneeId,
-      ticketId: params.ticketId,
-      title: params.assigneeTitle ?? `${params.ticketNo} size geldi`,
-      description: params.assigneeDescription ?? `${params.actingUserName} kayıtla ilgili bir işlem yaptı.`,
-      href: `/incoming-tickets?ticket=${params.ticketId}`,
-    },
-  ]);
-}
 
 export async function createTicketAction(
   _prevState: TicketActionState,
@@ -340,7 +85,7 @@ export async function createTicketAction(
     issueTemplateId: formData.get("issueTemplateId"),
     customIssueText: formData.get("customIssueText") || undefined,
     description: formData.get("description") || undefined,
-    priority: formData.get("priority") || TicketPriority.MEDIUM,
+    priority: getDefaultTicketPriority(formData.get("priority")),
     leaveType: formData.get("leaveType") || undefined,
     leaveDuration: formData.get("leaveDuration") || undefined,
     leaveStartDate: formData.get("leaveStartDate") || undefined,
@@ -728,6 +473,15 @@ export async function createTicketAction(
         },
       });
 
+      await createTicketServiceTargets(tx, {
+        ticketId: createdTicket.id,
+        startedAt: createdTicket.createdAt,
+        targetUnitId: isLeaveRequest ? hrUnit?.id ?? null : payload.data.targetUnitId || null,
+        issueTemplateId: payload.data.issueTemplateId,
+        requestClass: template.requestClass,
+        priority: payload.data.priority,
+      });
+
       await createUserNotifications(tx, [
         {
           userId: payload.data.requesterId,
@@ -774,9 +528,7 @@ export async function createTicketAction(
     throw error;
   }
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   if (requester.email || (finalAssignee?.isActive && finalAssignee.email)) {
     try {
@@ -1151,9 +903,7 @@ async function approveTicketByUnitManager(formData: FormData): Promise<TicketAct
     ]);
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   try {
     await notifyTicketParticipants({
@@ -1221,7 +971,7 @@ async function claimUnitQueueTicket(formData: FormData): Promise<TicketActionSta
   if (cooldownState.active && cooldownState.expiresAt) {
     return {
       status: "error",
-      message: `Bu kayit icin yeniden sahiplenme islemi ${TICKET_OWNERSHIP_COOLDOWN_MINUTES} dakika dolmadan yapilamaz. Tekrar deneyebileceginiz saat: ${formatTicketActionTime(cooldownState.expiresAt)}.`,
+      message: `Bu kayıt için yeniden sahiplenme işlemi ${TICKET_OWNERSHIP_COOLDOWN_MINUTES} dakika dolmadan yapılamaz. Tekrar deneyebileceğiniz saat: ${formatTicketActionTime(cooldownState.expiresAt)}.`,
     };
   }
 
@@ -1268,6 +1018,8 @@ async function claimUnitQueueTicket(formData: FormData): Promise<TicketActionSta
       assigneeId: actor.id,
     });
 
+    await markTicketFirstResponseTarget(tx, ticketId);
+
     await createOperationalNotifications(tx, {
       ticketId,
       ticketNo: ticket.ticketNo,
@@ -1287,9 +1039,7 @@ async function claimUnitQueueTicket(formData: FormData): Promise<TicketActionSta
     });
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   return { status: "success", message: "Kayıt sahiplenildi." };
 }
@@ -1338,7 +1088,7 @@ async function releaseUnitQueueTicket(formData: FormData): Promise<TicketActionS
   if (cooldownState.active && cooldownState.expiresAt) {
     return {
       status: "error",
-      message: `Bu kayit icin yeniden listeye birakma islemi ${TICKET_OWNERSHIP_COOLDOWN_MINUTES} dakika dolmadan yapilamaz. Tekrar deneyebileceginiz saat: ${formatTicketActionTime(cooldownState.expiresAt)}.`,
+      message: `Bu kayıt için yeniden listeye bırakma işlemi ${TICKET_OWNERSHIP_COOLDOWN_MINUTES} dakika dolmadan yapılamaz. Tekrar deneyebileceğiniz saat: ${formatTicketActionTime(cooldownState.expiresAt)}.`,
     };
   }
 
@@ -1386,9 +1136,7 @@ async function releaseUnitQueueTicket(formData: FormData): Promise<TicketActionS
     ]);
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   return { status: "success", message: "Kayıt birim iş listesine geri bırakıldı." };
 }
@@ -1483,6 +1231,8 @@ async function assignUnitQueueTicket(formData: FormData): Promise<TicketActionSt
       assigneeId,
     });
 
+    await markTicketFirstResponseTarget(tx, ticketId);
+
     await createOperationalNotifications(tx, {
       ticketId,
       ticketNo: ticket.ticketNo,
@@ -1502,9 +1252,7 @@ async function assignUnitQueueTicket(formData: FormData): Promise<TicketActionSt
     });
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   return { status: "success", message: "Kayıt ilgili personele yönlendirildi." };
 }
@@ -1608,11 +1356,11 @@ async function rejectTicketByUnitManager(formData: FormData): Promise<TicketActi
       ticketId,
       note: rejectReason,
     });
+
+    await cancelTicketServiceTargets(tx, ticketId);
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   try {
     await notifyTicketParticipants({
@@ -1702,14 +1450,14 @@ async function updateTicketStatusByIt(formData: FormData): Promise<TicketActionS
   if (!canOperate) {
     return {
       status: "error",
-      message: "Sadece size atanmis talebi yonetebilirsiniz.",
+      message: "Sadece size atanmış talebi yönetebilirsiniz.",
     };
   }
 
   if (waitingForDelegatedUnits) {
     return {
       status: "error",
-      message: "Ana talep, alt talepler tamamlanana kadar diger birimlerden gelecek sonucu bekliyor.",
+      message: "Ana talep, alt talepler tamamlanana kadar diğer birimlerden gelecek sonucu bekliyor.",
     };
   }
 
@@ -1733,7 +1481,7 @@ async function updateTicketStatusByIt(formData: FormData): Promise<TicketActionS
   if (nextStatus === TicketStatus.RESOLVED && !operationType && !actionNote) {
     return {
       status: "error",
-      message: "Cozumu tamamlandi olarak isaretlemek icin islem tipi ve aciklama girin.",
+      message: "Çözümü tamamlandı olarak işaretlemek için işlem tipi ve açıklama girin.",
     };
   }
 
@@ -1791,6 +1539,21 @@ async function updateTicketStatusByIt(formData: FormData): Promise<TicketActionS
             : undefined,
       },
     });
+
+    if (nextStatus === TicketStatus.IN_PROGRESS) {
+      await resumeTicketServiceTargets(tx, ticketId);
+      await markTicketFirstResponseTarget(tx, ticketId);
+    }
+
+    if (nextStatus === TicketStatus.WAITING) {
+      await pauseTicketServiceTargets(tx, ticketId);
+    }
+
+    if (nextStatus === TicketStatus.RESOLVED || nextStatus === TicketStatus.CLOSED) {
+      await resumeTicketServiceTargets(tx, ticketId);
+      await markTicketFirstResponseTarget(tx, ticketId);
+      await markTicketResolutionTarget(tx, ticketId);
+    }
 
     if (nextStatus === TicketStatus.RESOLVED || nextStatus === TicketStatus.CLOSED) {
       const completedStep = await completeActiveTicketStep(tx, {
@@ -1867,9 +1630,7 @@ async function updateTicketStatusByIt(formData: FormData): Promise<TicketActionS
     }
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   try {
     await notifyTicketParticipants({
@@ -1941,8 +1702,8 @@ async function syncParentTicketProgress(tx: Prisma.TransactionClient, parentTick
           eventKey: allCompleted ? "delegation.completed" : "delegation.pending",
           decisionKey: allCompleted ? "delegated_units_completed" : "delegated_units_waiting",
           note: allCompleted
-            ? "Alt talepler tamamlandi, ana talep yeniden ilgili birimin aktif is listesine alindi."
-            : "Ana talep, diger birimlerde yurutulen alt taleplerin sonucunu bekliyor.",
+            ? "Alt talepler tamamlandı, ana talep yeniden ilgili birimin aktif iş listesine alındı."
+            : "Ana talep, diğer birimlerde yürütülen alt taleplerin sonucunu bekliyor.",
           visibility: TicketEventVisibility.INTERNAL,
           isSystem: true,
         },
@@ -1971,7 +1732,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (submittedUnitIds.length !== submittedNotes.length) {
     return {
       status: "error",
-      message: "Alt talep satirlari eksik kaydedilmis gorunuyor. Lutfen tekrar deneyin.",
+      message: "Alt talep satırları eksik kaydedilmiş görünüyor. Lütfen tekrar deneyin.",
     };
   }
 
@@ -1983,14 +1744,14 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (delegationEntries.some((entry) => !entry.note)) {
     return {
       status: "error",
-      message: "Her alt talep icin aciklama girmelisiniz.",
+      message: "Her alt talep için açıklama girmelisiniz.",
     };
   }
 
   if (new Set(delegationEntries.map((entry) => entry.unitId)).size !== delegationEntries.length) {
     return {
       status: "error",
-      message: "Ayni birim icin birden fazla alt talep gonderilemez.",
+      message: "Aynı birim için birden fazla alt talep gönderilemez.",
     };
   }
 
@@ -2013,7 +1774,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (!actor || !actor.isActive) {
     return {
       status: "error",
-      message: "Bu islem icin yetkiniz yok.",
+      message: "Bu işlem için yetkiniz yok.",
     };
   }
 
@@ -2031,6 +1792,11 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
           status: true,
         },
       },
+      issueTemplate: {
+        select: {
+          requestClass: true,
+        },
+      },
     },
   });
 
@@ -2045,7 +1811,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (!canOperate) {
     return {
       status: "error",
-      message: "Sadece size atanmis talebi birimlere dagitabilirsiniz.",
+      message: "Sadece size atanmış talebi birimlere dağıtabilirsiniz.",
     };
   }
 
@@ -2059,7 +1825,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (ticket.businessStatus === TicketBusinessStatus.WAITING_EXTERNAL) {
     return {
       status: "error",
-      message: "Bu ana talep zaten diger birimlerden sonuc bekliyor.",
+      message: "Bu ana talep zaten diğer birimlerden sonuç bekliyor.",
     };
   }
 
@@ -2074,7 +1840,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (uniqueUnitIds.length === 0) {
     return {
       status: "error",
-      message: "Secilen birimler icin zaten acik alt talep bulunuyor.",
+      message: "Seçilen birimler için zaten açık alt talep bulunuyor.",
     };
   }
 
@@ -2094,7 +1860,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (units.length !== uniqueUnitIds.length) {
     return {
       status: "error",
-      message: "Secilen birimlerden biri bulunamadi.",
+      message: "Seçilen birimlerden biri bulunamadı.",
     };
   }
 
@@ -2102,7 +1868,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
     for (const unit of units) {
       const childTicketNo = await allocateTicketNoFromTx(tx);
       const unitNote = unitNotes.get(unit.id) ?? "";
-      await tx.ticket.create({
+      const childTicket = await tx.ticket.create({
         data: {
           ticketNo: childTicketNo,
           title: `${ticket.title} - ${unit.name}`,
@@ -2133,13 +1899,22 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
               decisionKey: "delegated_to_unit",
               toStatus: TicketStatus.NEW,
               note: unitNote
-                ? `${unit.name} birimi icin alt talep olusturuldu. Not: ${unitNote}`
-                : `${unit.name} birimi icin alt talep olusturuldu.`,
+                ? `${unit.name} birimi için alt talep oluşturuldu. Not: ${unitNote}`
+                : `${unit.name} birimi için alt talep oluşturuldu.`,
               visibility: TicketEventVisibility.INTERNAL,
               isSystem: true,
             },
           },
         },
+      });
+
+      await createTicketServiceTargets(tx, {
+        ticketId: childTicket.id,
+        startedAt: childTicket.createdAt,
+        targetUnitId: unit.id,
+        issueTemplateId: ticket.issueTemplateId,
+        requestClass: ticket.issueTemplate?.requestClass ?? RequestClass.TASK,
+        priority: ticket.priority,
       });
     }
 
@@ -2156,7 +1931,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
             decisionKey: "delegated_to_units",
             fromStatus: ticket.status,
             toStatus: TicketStatus.WAITING,
-            note: `${units.map((unit) => unit.name).join(", ")} birimlerine alt talep gonderildi. Ana talep diger birimlerden sonuc bekliyor.`,
+            note: `${units.map((unit) => unit.name).join(", ")} birimlerine alt talep gönderildi. Ana talep diğer birimlerden sonuç bekliyor.`,
             visibility: TicketEventVisibility.INTERNAL,
           },
         },
@@ -2172,21 +1947,19 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
       managerId: null,
       actingUserName: actor.fullName ?? "Sistem",
       assigneeId: ticket.assigneeId,
-      actionLabel: "birimlere dagitti",
+      actionLabel: "birimlere dağıttı",
       requesterTitle: `${ticket.ticketNo} alt taleplere ayrildi`,
-      requesterDescription: "Talebiniz ilgili birimlere alt talepler olarak gonderildi.",
-      assigneeTitle: `${ticket.ticketNo} alt taleplere ayrildi`,
-      assigneeDescription: `${ticket.ticketNo} numarali ana talep diger birimlerden sonuc bekliyor.`,
+      requesterDescription: "Talebiniz ilgili birimlere alt talepler olarak gönderildi.",
+      assigneeTitle: `${ticket.ticketNo} alt taleplere ayrıldı`,
+      assigneeDescription: `${ticket.ticketNo} numaralı ana talep diğer birimlerden sonuç bekliyor.`,
     });
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   return {
     status: "success",
-    message: "Talep ilgili birimlere alt talepler olarak dagitildi.",
+    message: "Talep ilgili birimlere alt talepler olarak dağıtıldı.",
   };
 }
 
@@ -2311,9 +2084,7 @@ async function reopenTicketByRequester(formData: FormData): Promise<TicketAction
     });
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   try {
     const requester = await prisma.user.findUnique({
@@ -2417,9 +2188,7 @@ async function submitAssessmentAnswersActionInternal(formData: FormData): Promis
     });
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   return {
     status: "success",
@@ -2549,9 +2318,7 @@ async function addTicketUpdate(formData: FormData): Promise<TicketActionState> {
     });
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   try {
     await notifyTicketParticipants({
@@ -2652,9 +2419,7 @@ async function updateTicketUpdate(formData: FormData): Promise<TicketActionState
     },
   });
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   return {
     status: "success",
@@ -2744,9 +2509,7 @@ async function deleteTicketUpdate(formData: FormData): Promise<TicketActionState
     }),
   ]);
 
-  revalidatePath("/");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages();
 
   return {
     status: "success",
@@ -2833,9 +2596,7 @@ async function markLeaveGateExit(formData: FormData): Promise<TicketActionState>
     },
   });
 
-  revalidatePath("/gate");
-  revalidatePath("/tickets");
-  revalidatePath("/incoming-tickets");
+  revalidateTicketPages({ includeGate: true, includeHome: false });
 
   try {
     await notifyTicketParticipants({

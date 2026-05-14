@@ -17,7 +17,7 @@ export function isUnitManagerRole(role: UserRole) {
 }
 
 export function canAccessAdmin(role: UserRole) {
-  return role === UserRole.ADMIN || role === UserRole.UNIT_MANAGER;
+  return role === UserRole.ADMIN || role === UserRole.DIRECTOR || role === UserRole.UNIT_MANAGER || role === UserRole.MANAGER;
 }
 
 export function canCreateRequest(role: UserRole) {
@@ -50,7 +50,7 @@ export function canManageGlobalSettings(role: UserRole) {
 }
 
 export function canManageDepartmentSettings(role: UserRole) {
-  return role === UserRole.ADMIN || role === UserRole.UNIT_MANAGER;
+  return role === UserRole.ADMIN || role === UserRole.DIRECTOR || role === UserRole.UNIT_MANAGER || role === UserRole.MANAGER;
 }
 
 export function canCreateOrDeleteUsers(role: UserRole) {
@@ -79,6 +79,10 @@ export function canManageWorkflows(role: UserRole) {
 
 export function canManageOperationTypes(role: UserRole) {
   return role === UserRole.ADMIN || role === UserRole.UNIT_MANAGER;
+}
+
+export function canManageServiceTargets(role: UserRole) {
+  return role === UserRole.ADMIN || role === UserRole.DIRECTOR || role === UserRole.UNIT_MANAGER || role === UserRole.MANAGER;
 }
 
 export function canManageAppSettings(role: UserRole) {

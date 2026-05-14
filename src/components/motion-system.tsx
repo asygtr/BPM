@@ -4,34 +4,34 @@ import { motion, useReducedMotion, type Variants } from "framer-motion";
 import type { ReactNode } from "react";
 
 const pageVariants: Variants = {
-  hidden: { opacity: 0, y: 10 },
+  hidden: { opacity: 0, y: 8 },
   visible: {
     opacity: 1,
     y: 0,
     transition: {
-      duration: 0.34,
+      duration: 0.26,
       ease: [0.22, 0.72, 0, 1],
       when: "beforeChildren",
-      staggerChildren: 0.05,
+      staggerChildren: 0.035,
     },
   },
 };
 
 const sectionVariants: Variants = {
-  hidden: { opacity: 0, y: 12 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.3, ease: [0.22, 0.72, 0, 1] },
-  },
-};
-
-const itemVariants: Variants = {
   hidden: { opacity: 0, y: 8 },
   visible: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.24, ease: [0.22, 0.72, 0, 1] },
+    transition: { duration: 0.22, ease: [0.22, 0.72, 0, 1] },
+  },
+};
+
+const itemVariants: Variants = {
+  hidden: { opacity: 0, y: 6 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.18, ease: [0.22, 0.72, 0, 1] },
   },
 };
 
@@ -76,7 +76,7 @@ export function MotionGroup({ children, className }: { children: ReactNode; clas
         hidden: {},
         visible: {
           transition: {
-            staggerChildren: 0.045,
+            staggerChildren: 0.03,
           },
         },
       }}

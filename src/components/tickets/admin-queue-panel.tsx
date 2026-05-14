@@ -52,7 +52,15 @@ export type QueueTicket = {
     hedefTarihiLabel: string;
     durumLabel: string;
     durumTon: "normal" | "uyari" | "kritik" | "tamam";
+    metricLabel?: string;
   } | null;
+  serviceTargets?: Array<{
+    hedefLabel: string;
+    hedefTarihiLabel: string;
+    durumLabel: string;
+    durumTon: "normal" | "uyari" | "kritik" | "tamam";
+    metricLabel: string;
+  }>;
   approvalFlow?: {
     currentLabel: string;
     steps: {
@@ -536,6 +544,22 @@ function TicketDetailPanel({
                   </div>
                   <Badge className={getApprovalStateBadgeClass(step.state)}>{getApprovalStateLabel(step.state)}</Badge>
                 </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {ticket.serviceTargets?.length ? (
+          <div className="mt-5 rounded-2xl border border-border/70 bg-card/75 px-4 py-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Hizmet hedefleri</p>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              {ticket.serviceTargets.map((target) => (
+                <SummaryStat
+                  key={`${target.metricLabel}-${target.hedefTarihiLabel}`}
+                  label={target.metricLabel}
+                  value={`${target.durumLabel} • ${target.hedefLabel} • ${target.hedefTarihiLabel}`}
+                  tone={target.durumTon}
+                />
               ))}
             </div>
           </div>

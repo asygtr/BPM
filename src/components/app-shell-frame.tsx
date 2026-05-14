@@ -19,6 +19,7 @@ export function AppShellFrame({
   children,
   currentUser,
   notifications,
+  hasAdminAccess,
 }: {
   children: React.ReactNode;
   currentUser: {
@@ -30,6 +31,7 @@ export function AppShellFrame({
     } | null;
   };
   notifications: HeaderNotification[];
+  hasAdminAccess: boolean;
 }) {
   const { collapsed } = useAppShell();
   const prefersReducedMotion = useReducedMotion();
@@ -49,7 +51,7 @@ export function AppShellFrame({
         prefersReducedMotion
           ? undefined
           : {
-              duration: 0.28,
+              duration: 0.22,
               ease: [0.2, 0.8, 0.2, 1],
             }
       }
@@ -60,7 +62,7 @@ export function AppShellFrame({
         "[--shell-main-left:0rem]"
       )}
     >
-      <Sidebar currentUser={{ ...currentUser, unitName: currentUser.unit?.name ?? null }} />
+      <Sidebar currentUser={{ ...currentUser, unitName: currentUser.unit?.name ?? null }} hasAdminAccess={hasAdminAccess} />
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
         <Header currentUser={{ ...currentUser, unitName: currentUser.unit?.name ?? null }} notifications={notifications} />
         <main className="relative min-w-0 flex-1 pb-8 pt-18 pr-0" style={{ paddingLeft: "var(--shell-main-left)" }}>

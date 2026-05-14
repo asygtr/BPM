@@ -126,7 +126,7 @@ export function TicketOperationForm({
       <CardHeader className="pb-3">
         <CardTitle className="text-lg">İşlem akışı</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Önce yapılan işi güncelleyin. Çözüm tamamlandıysa kaydı "tamamlandı" durumuna alın; kesin kapanış ayrı adımdır.
+          Önce yapılan işi güncelleyin. Çözüm tamamlandıysa kaydı &quot;tamamlandı&quot; durumuna alın; kesin kapanış ayrı adımdır.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -185,12 +185,12 @@ export function TicketOwnershipActions({
   variant?: "card" | "embedded";
   assignableMembers?: Array<{ id: string; fullName: string }>;
 }) {
+  const [claimState, claimAction] = useActionState(claimUnitQueueTicketAction, initialActionState);
+  const [releaseState, releaseAction] = useActionState(releaseUnitQueueTicketAction, initialActionState);
+
   if (!canClaim && !canRelease && !canAssign) {
     return null;
   }
-
-  const [claimState, claimAction] = useActionState(claimUnitQueueTicketAction, initialActionState);
-  const [releaseState, releaseAction] = useActionState(releaseUnitQueueTicketAction, initialActionState);
   const ownershipActionMessage = claimState.status !== "idle" ? claimState : releaseState;
   const isEmbedded = variant === "embedded";
 
@@ -297,10 +297,6 @@ export function TicketUnitDelegationForm({
   const [entries, setEntries] = useState<Array<{ unitId: string; note: string }>>([]);
   const [builderError, setBuilderError] = useState("");
 
-  if (!canDelegate || availableUnits.length === 0) {
-    return null;
-  }
-
   useEffect(() => {
     if (state.status === "success") {
       queueMicrotask(() => {
@@ -313,6 +309,10 @@ export function TicketUnitDelegationForm({
     }
   }, [state.status]);
 
+  if (!canDelegate || availableUnits.length === 0) {
+    return null;
+  }
+
   const selectedUnitIds = new Set(entries.map((entry) => entry.unitId));
   const selectableUnits = availableUnits.filter((unit) => !selectedUnitIds.has(unit.id) || unit.id === draftUnitId);
 
@@ -321,17 +321,17 @@ export function TicketUnitDelegationForm({
     const note = draftNote.trim();
 
     if (!unitId) {
-      setBuilderError("Alt talep icin once birim secin.");
+      setBuilderError("Alt talep için önce birim seçin.");
       return;
     }
 
     if (!note) {
-      setBuilderError("Secilen birim icin aciklama girin.");
+      setBuilderError("Seçilen birim için açıklama girin.");
       return;
     }
 
     if (entries.some((entry) => entry.unitId === unitId)) {
-      setBuilderError("Ayni birim icin ikinci kez alt talep eklenemez.");
+      setBuilderError("Aynı birim için ikinci kez alt talep eklenemez.");
       return;
     }
 
@@ -369,7 +369,7 @@ export function TicketUnitDelegationForm({
           <div className="space-y-4 rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4 shadow-[var(--shadow-xs)]">
             <div className="space-y-1">
               <p className="text-sm font-medium text-foreground">Yeni alt talep</p>
-              <p className="text-sm text-muted-foreground">Birim secin, yapilacak isi aciklayin ve kaydederek listeye ekleyin.</p>
+              <p className="text-sm text-muted-foreground">Birim seçin, yapılacak işi açıklayın ve kaydederek listeye ekleyin.</p>
             </div>
             <div className="grid gap-3 lg:grid-cols-[240px_minmax(0,1fr)]">
               <div className="space-y-2">
@@ -378,7 +378,7 @@ export function TicketUnitDelegationForm({
                   setDraftUnitId(event.target.value);
                   setBuilderError("");
                 }}>
-                  <option value="">Birim secin</option>
+                  <option value="">Birim seçin</option>
                   {selectableUnits.map((unit) => (
                     <option key={unit.id} value={unit.id}>
                       {unit.name}
@@ -395,7 +395,7 @@ export function TicketUnitDelegationForm({
                     setBuilderError("");
                   }}
                   rows={4}
-                  placeholder="Bu birimin yapmasi gereken isi, beklenen ciktisini ve varsa kritik bilgileri yazin."
+                  placeholder="Bu birimin yapması gereken işi, beklenen çıktısını ve varsa kritik bilgileri yazın."
                   className="w-full"
                 />
               </div>
@@ -415,7 +415,7 @@ export function TicketUnitDelegationForm({
             </div>
             {entries.length === 0 ? (
               <div className="rounded-[var(--radius-lg)] border border-dashed border-border/70 bg-background/60 px-4 py-5 text-sm text-muted-foreground">
-                Henuz kaydedilmis alt talep yok. Birim secip aciklama yazarak listeye ekleyin.
+                Henüz kaydedilmiş alt talep yok. Birim seçip açıklama yazarak listeye ekleyin.
               </div>
             ) : (
               <div className="space-y-3">
@@ -427,7 +427,7 @@ export function TicketUnitDelegationForm({
                       <input type="hidden" name="delegationNotes" value={entry.note} />
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="space-y-2">
-                          <p className="text-sm font-medium text-foreground">{unit?.name ?? "Secilen birim"}</p>
+                          <p className="text-sm font-medium text-foreground">{unit?.name ?? "Seçilen birim"}</p>
                           <p className="whitespace-pre-wrap text-sm text-muted-foreground">{entry.note}</p>
                         </div>
                         <Button type="button" variant="outline" onClick={() => handleRemoveEntry(entry.unitId)}>
@@ -484,7 +484,7 @@ function TicketWorklogComposer({
       <div className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 px-4 py-3 shadow-[var(--shadow-xs)]">
         <p className="text-sm font-medium text-foreground">Güncelleme ve durum adımı</p>
         <p className="mt-1 text-sm text-muted-foreground">
-          "Güncellemeyi ekle" yalnızca iş notu düşer. "Çözümü tamamlandı olarak işaretle" kaydı kapanış öncesi çözülmüş duruma taşır.
+          &quot;Güncellemeyi ekle&quot; yalnızca iş notu düşer. &quot;Çözümü tamamlandı olarak işaretle&quot; kaydı kapanış öncesi çözülmüş duruma taşır.
         </p>
       </div>
 
