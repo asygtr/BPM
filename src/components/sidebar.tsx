@@ -189,10 +189,10 @@ function SidebarContent({
 
       <nav
         className={cn(
-          "native-scroll flex-1 space-y-1.5",
+          "native-scroll flex-1 space-y-1",
           isMobile
-            ? "bg-[hsl(var(--color-sidebar))] px-4 pb-6 pt-4 dark:bg-[hsl(var(--color-sidebar))]"
-            : "bg-[hsl(var(--color-sidebar))] px-2.5 pb-4 pt-1 dark:bg-[hsl(var(--color-sidebar))]"
+            ? "bg-[hsl(var(--color-sidebar))] px-4 pb-5 pt-3 dark:bg-[hsl(var(--color-sidebar))]"
+            : "bg-[hsl(var(--color-sidebar))] px-2.5 pb-3 pt-1 dark:bg-[hsl(var(--color-sidebar))]"
         )}
       >
         {menuItems.map((item) => {
@@ -222,13 +222,13 @@ function SidebarContent({
                 isActive
                   ? "bg-[hsl(var(--surface-selected))] text-[hsl(var(--color-foreground))]"
                   : "text-[hsl(var(--color-foreground))] hover:bg-[hsl(var(--surface-hover))] hover:text-[hsl(var(--color-foreground))]",
-                collapsed && !isMobile ? "justify-center px-0 py-3" : "px-3 py-3",
-                isMobile ? "min-h-12 px-4" : ""
+                collapsed && !isMobile ? "justify-center px-0 py-2.5" : "px-3 py-2.5",
+                isMobile ? "min-h-11 px-4" : ""
               )}
               >
                 <span
                   className={cn(
-                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
+                    "flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
                     isActive
                       ? "bg-[hsl(var(--surface-selected))] text-[hsl(var(--color-foreground))]"
                       : "bg-transparent text-[hsl(var(--color-foreground))] group-hover:bg-[hsl(var(--surface-2))] group-hover:text-[hsl(var(--color-foreground))]"

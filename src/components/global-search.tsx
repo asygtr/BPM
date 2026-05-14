@@ -133,7 +133,7 @@ export function GlobalSearch() {
         <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-[90] overflow-hidden rounded-[var(--radius-xl)] border border-[hsl(var(--border-subtle))] bg-[hsl(var(--color-card))] shadow-[var(--shadow-lg)]">
           <div className="border-b border-border/70 bg-[hsl(var(--color-card))] px-4 py-3 text-xs text-muted-foreground">
             {query.trim().length < 2
-              ? "En az 2 karakter yazın. Sonuçlar rolünüze ve yetkinize göre sınırlandırılır."
+              ? "Arama yapmak için en az 2 karakter giriniz. Sonuçlar erişim yetkilerinize göre listelenir."
               : loading
                 ? "Aranıyor..."
                 : totalCount > 0
