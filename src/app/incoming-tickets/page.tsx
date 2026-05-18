@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { formatIntakeEntries, humanizeToken } from "@/lib/ticket-display-utils";
 import { SignInPanel } from "@/components/auth/sign-in-panel";
 import { AssignedTicketsPanel } from "@/components/tickets/admin-queue-panel";
 import { canManageTicketUpdate, canViewIncomingTickets, getIncomingTicketWhere, isDirectorRole } from "@/lib/permissions";
@@ -17,18 +18,23 @@ import { getOwnershipCooldownState, TICKET_OWNERSHIP_COOLDOWN_MINUTES } from "@/
 import type { Prisma } from "@prisma/client";
 import type { IncomingTicketFilterValue } from "@/components/tickets/incoming-ticket-filter";
 import type { TicketOperationOption } from "@/lib/ticket-operation-options";
+import { PageShell } from "@/components/ui/page-shell";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
+const INCOMING_TICKETS_PAGE_SIZE = 50;
 
 export default async function IncomingTicketsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ ticket?: string; filter?: string }>;
+  searchParams?: Promise<{ ticket?: string; filter?: string; page?: string }>;
 }) {
   const currentUser = await getCurrentUser();
   const resolvedSearchParams = await searchParams;
   const selectedTicketId = resolvedSearchParams?.ticket ?? null;
   const incomingFilter = getIncomingFilterValue(resolvedSearchParams?.filter);
+  const currentPage = Math.max(1, Number.parseInt(resolvedSearchParams?.page ?? "1", 10) || 1);
 
   if (!currentUser) {
     return <SignInPanel />;
@@ -66,94 +72,127 @@ export default async function IncomingTicketsPage({
     orderBy: { name: "asc" },
   });
 
-  const tickets = await prisma.ticket.findMany({
-    where: getIncomingTicketWhere({
-      role: user.role,
-      actorId: user.id,
-      managedUnitId: user.managedUnit?.id ?? null,
-      actorUnitId: user.unit?.id ?? null,
+  const incomingWhere = {
+    AND: [
+      getIncomingTicketWhere({
+        role: user.role,
+        actorId: user.id,
+        managedUnitId: user.managedUnit?.id ?? null,
+        actorUnitId: user.unit?.id ?? null,
+      }),
+      getIncomingFilterWhere(incomingFilter),
+    ],
+  } satisfies Prisma.TicketWhereInput;
+
+  const [tickets, totalTicketCount] = await Promise.all([
+    prisma.ticket.findMany({
+      where: incomingWhere,
+      include: {
+        requester: {
+          select: {
+            fullName: true,
+          },
+        },
+        device: {
+          select: {
+            name: true,
+          },
+        },
+        issueGroup: {
+          select: {
+            name: true,
+          },
+        },
+        targetUnit: {
+          select: {
+            name: true,
+            managerId: true,
+            members: {
+              where: { isActive: true },
+              select: {
+                id: true,
+                fullName: true,
+              },
+              orderBy: { fullName: "asc" },
+            },
+          },
+        },
+        managedDocument: {
+          select: {
+            id: true,
+            documentNo: true,
+            title: true,
+            templateLabel: true,
+          },
+        },
+        documentLinks: {
+          select: {
+            relationType: true,
+            document: {
+              select: {
+                id: true,
+                documentNo: true,
+                title: true,
+                templateLabel: true,
+              },
+            },
+          },
+          orderBy: [{ createdAt: "asc" }],
+        },
+        issueTemplate: {
+          select: {
+            title: true,
+            slug: true,
+            requestClass: true,
+            approvalLevels: true,
+            approvalSteps: {
+              orderBy: { sortOrder: "asc" },
+              select: {
+                role: true,
+              },
+            },
+          },
+        },
+        leaveRequest: {
+          select: {
+            gateStatus: true,
+          },
+        },
+        childTickets: {
+          select: {
+            id: true,
+            ticketNo: true,
+            title: true,
+            status: true,
+            assignee: {
+              select: {
+                fullName: true,
+              },
+            },
+            targetUnit: {
+              select: {
+                name: true,
+              },
+            },
+          },
+          orderBy: { createdAt: "asc" },
+        },
+        serviceTargets: {
+          include: {
+            policy: {
+              select: {
+                pauseOnWaiting: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      skip: (currentPage - 1) * INCOMING_TICKETS_PAGE_SIZE,
+      take: INCOMING_TICKETS_PAGE_SIZE,
     }),
-    include: {
-      requester: {
-        select: {
-          fullName: true,
-        },
-      },
-      device: {
-        select: {
-          name: true,
-        },
-      },
-      issueGroup: {
-        select: {
-          name: true,
-        },
-      },
-      targetUnit: {
-        select: {
-          name: true,
-          managerId: true,
-          members: {
-            where: { isActive: true },
-            select: {
-              id: true,
-              fullName: true,
-            },
-            orderBy: { fullName: "asc" },
-          },
-        },
-      },
-      issueTemplate: {
-        select: {
-          title: true,
-          slug: true,
-          requestClass: true,
-          approvalLevels: true,
-          approvalSteps: {
-            orderBy: { sortOrder: "asc" },
-            select: {
-              role: true,
-            },
-          },
-        },
-      },
-      leaveRequest: {
-        select: {
-          gateStatus: true,
-        },
-      },
-      childTickets: {
-        select: {
-          id: true,
-          ticketNo: true,
-          title: true,
-          status: true,
-          assignee: {
-            select: {
-              fullName: true,
-            },
-          },
-          targetUnit: {
-            select: {
-              name: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "asc" },
-      },
-      serviceTargets: {
-        include: {
-          policy: {
-            select: {
-              pauseOnWaiting: true,
-            },
-          },
-        },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
+    prisma.ticket.count({ where: incomingWhere }),
+  ]);
 
   const operationTypes = await prisma.operationType.findMany({
     where: { isActive: true },
@@ -171,12 +210,7 @@ export default async function IncomingTicketsPage({
     ? await prisma.ticket.findFirst({
         where: {
           id: selectedTicketId,
-          ...getIncomingTicketWhere({
-            role: user.role,
-            actorId: user.id,
-            managedUnitId: user.managedUnit?.id ?? null,
-            actorUnitId: user.unit?.id ?? null,
-          }),
+          ...incomingWhere,
         },
         include: {
           requester: {
@@ -241,6 +275,28 @@ export default async function IncomingTicketsPage({
                 orderBy: { fullName: "asc" },
               },
             },
+          },
+          managedDocument: {
+            select: {
+              id: true,
+              documentNo: true,
+              title: true,
+              templateLabel: true,
+            },
+          },
+          documentLinks: {
+            select: {
+              relationType: true,
+              document: {
+                select: {
+                  id: true,
+                  documentNo: true,
+                  title: true,
+                  templateLabel: true,
+                },
+              },
+            },
+            orderBy: [{ createdAt: "asc" }],
           },
           issueTemplate: {
             select: {
@@ -315,6 +371,25 @@ export default async function IncomingTicketsPage({
               },
             },
           },
+          materials: {
+            include: {
+              addedBy: {
+                select: {
+                  fullName: true,
+                },
+              },
+            },
+            orderBy: [{ createdAt: "desc" }],
+          },
+          attachments: {
+            orderBy: [{ createdAt: "desc" }],
+            select: {
+              id: true,
+              name: true,
+              sizeBytes: true,
+              createdAt: true,
+            },
+          },
         },
       })
     : null;
@@ -383,6 +458,27 @@ export default async function IncomingTicketsPage({
           };
         };
       };
+      managedDocument: {
+        select: {
+          id: true;
+          documentNo: true;
+          title: true;
+          templateLabel: true;
+        };
+      };
+      documentLinks: {
+        select: {
+          relationType: true;
+          document: {
+            select: {
+              id: true;
+              documentNo: true;
+              title: true;
+              templateLabel: true;
+            };
+          };
+        };
+      };
       leaveRequest: {
         select: {
           gateStatus: true;
@@ -432,6 +528,23 @@ export default async function IncomingTicketsPage({
               pauseOnWaiting: true;
             };
           };
+        };
+      };
+      materials: {
+        include: {
+          addedBy: {
+            select: {
+              fullName: true;
+            };
+          };
+        };
+      };
+      attachments: {
+        select: {
+          id: true;
+          name: true;
+          sizeBytes: true;
+          createdAt: true;
         };
       };
     };
@@ -561,6 +674,33 @@ export default async function IncomingTicketsPage({
       })),
       serviceTargets: getTicketServiceTargetSummaries(ticket.serviceTargets),
       intakeEntries: formatIntakeEntries(ticket.intakeDataJson),
+      materials: ticket.materials.map((material) => ({
+        id: material.id,
+        name: material.name,
+        category: material.category,
+        quantity: material.quantity.toString(),
+        unit: material.unit,
+        note: material.note,
+        addedByName: material.addedBy.fullName,
+        createdAt: new Intl.DateTimeFormat("tr-TR", {
+          day: "2-digit",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(material.createdAt),
+      })),
+      attachments: ticket.attachments.map((attachment) => ({
+        id: attachment.id,
+        name: attachment.name,
+        sizeLabel: `${(attachment.sizeBytes / (1024 * 1024)).toFixed(2)} MB`,
+        createdAt: new Intl.DateTimeFormat("tr-TR", {
+          day: "2-digit",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(attachment.createdAt),
+      })),
+      canManageMaterials: isDirector || ticket.assigneeId === user.id,
       ownershipCooldownActive: ownershipCooldown.active,
       ownershipCooldownMessage:
         ownershipCooldown.active && ownershipAvailableAtLabel
@@ -574,7 +714,11 @@ export default async function IncomingTicketsPage({
       ? buildSelectedTicketData(selectedTicket)
       : null;
 
-  const baseRows = tickets.map((ticket) => {
+  const ticketRowsSource = selectedTicket && !tickets.some((ticket) => ticket.id === selectedTicket.id)
+    ? [selectedTicket, ...tickets]
+    : tickets;
+
+  const baseRows = ticketRowsSource.map((ticket) => {
     const hedefSure =
       getPrimaryServiceTargetSummary(ticket.serviceTargets) ??
       getHedefSureOzeti({
@@ -594,6 +738,15 @@ export default async function IncomingTicketsPage({
     device: ticket.device?.name ?? "Talep kaydı",
     issueGroup: ticket.issueGroup.name,
     issueTemplate: ticket.issueTemplate?.title ?? "Diğer",
+    relatedDocument: ticket.managedDocument
+      ? {
+          id: ticket.managedDocument.id,
+          documentNo: ticket.managedDocument.documentNo,
+          title: ticket.managedDocument.title,
+          templateLabel: ticket.managedDocument.templateLabel,
+        }
+      : null,
+    relatedDocuments: buildRelatedDocuments(ticket.managedDocument, ticket.documentLinks),
     issueTemplateId: ticket.issueTemplateId,
     issueTemplateRequestClass: ticket.issueTemplate?.requestClass ?? null,
     targetUnitName: ticket.targetUnit?.name ?? null,
@@ -616,14 +769,16 @@ export default async function IncomingTicketsPage({
     canApprove: ticket.assigneeId === user.id,
     canClaim:
       ticket.assignmentMode === TicketAssignmentMode.UNIT_QUEUE &&
+      ticket.status !== "CLOSED" &&
       !ticket.assigneeId &&
       (ticket.targetUnitId === user.unit?.id || isDirectorRole(user.role)),
     canRelease:
       ticket.assignmentMode === TicketAssignmentMode.UNIT_QUEUE &&
+      ticket.status !== "CLOSED" &&
       (ticket.assigneeId === user.id || isDirectorRole(user.role)),
     canAssign:
       ticket.assignmentMode === TicketAssignmentMode.UNIT_QUEUE &&
-      !ticket.assigneeId &&
+      ticket.status !== "CLOSED" &&
       (ticket.targetUnit?.managerId === user.id || isDirectorRole(user.role)),
     canDelegate:
       !ticket.parentTicketId &&
@@ -657,6 +812,9 @@ export default async function IncomingTicketsPage({
     assessments: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.assessments : [],
     childTickets: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.childTickets : [],
     serviceTargets: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.serviceTargets : getTicketServiceTargetSummaries(ticket.serviceTargets),
+    materials: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.materials : [],
+    attachments: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.attachments : [],
+    canManageMaterials: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.canManageMaterials : false,
     parentTicketId: ticket.parentTicketId,
     ownershipCooldownActive: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.ownershipCooldownActive : false,
     ownershipCooldownMessage: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.ownershipCooldownMessage : null,
@@ -664,6 +822,8 @@ export default async function IncomingTicketsPage({
   });
   const filteredRows = filterIncomingRows(baseRows, incomingFilter);
   const recentRows = (rows: typeof baseRows) => rows.slice(0, 5);
+  const incomingBasePath = buildIncomingBasePath(incomingFilter, currentPage);
+  const totalPages = Math.max(1, Math.ceil(totalTicketCount / INCOMING_TICKETS_PAGE_SIZE));
 
   const sections =
     user.role === UserRole.UNIT_MANAGER
@@ -728,84 +888,84 @@ export default async function IncomingTicketsPage({
           },
         ].filter((section) => section.tickets.length > 0);
 
-  const onayCount = filteredRows.filter((ticket) => ticket.canApprove && ticket.status === "ON_APPROVAL").length;
-  const gorevCount = filteredRows.filter((ticket) => ticket.canOperate && ticket.status !== "ON_APPROVAL").length;
-  const izlemeCount = filteredRows.filter((ticket) => ticket.canClaim).length;
-
   return (
-    <div className="space-y-6">
-      {!selectedTicketId ? (
-        <section className="hero-panel p-5">
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <h1 className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl">
-                {user.role === UserRole.UNIT_MANAGER ? "Görevler ve onaylar" : "Görevlerim"}
-              </h1>
-              <p className="max-w-2xl text-sm leading-6 text-muted-foreground md:text-base">
-                {user.role === UserRole.UNIT_MANAGER
-                  ? "Önce karar bekleyen kayıtları, ardından doğrudan size atanan işleri değerlendirin."
-                  : "Size atanmış işleri bu alandan yönetin ve adım adım ilerletin."}
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Onay bekleyen</p>
-                <p className="mt-2 text-3xl font-semibold text-foreground">{onayCount}</p>
-              </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Doğrudan bende</p>
-                <p className="mt-2 text-3xl font-semibold text-foreground">{gorevCount}</p>
-              </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Birim iş listesi</p>
-                <p className="mt-2 text-3xl font-semibold text-foreground">{izlemeCount}</p>
-              </div>
-            </div>
-          </div>
-        </section>
-      ) : null}
+    <PageShell size="wide">
       <AssignedTicketsPanel
         title={user.role === UserRole.UNIT_MANAGER ? "Görevler ve onaylar" : "Görevlerim"}
         tickets={baseRows}
         sections={sections}
         emptyMessage="Bu kapsamda talep yok."
-        basePath={incomingFilter === "OPEN" ? "/incoming-tickets" : `/incoming-tickets?filter=${incomingFilter}`}
+        basePath={incomingBasePath}
         selectedTicketId={selectedTicketId}
         showItActions
         variant="incoming"
         incomingFilterValue={incomingFilter}
       />
-    </div>
+      {!selectedTicketId ? (
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card/80 px-4 py-3">
+          <p className="text-sm text-muted-foreground">
+            Sayfa {currentPage} / {totalPages} • Toplam {totalTicketCount} kayıt
+          </p>
+          <div className="flex items-center gap-2">
+            <Link href={buildIncomingBasePath(incomingFilter, Math.max(1, currentPage - 1))} aria-disabled={currentPage <= 1}>
+              <Button type="button" variant="outline" disabled={currentPage <= 1}>Önceki</Button>
+            </Link>
+            <Link href={buildIncomingBasePath(incomingFilter, Math.min(totalPages, currentPage + 1))} aria-disabled={currentPage >= totalPages}>
+              <Button type="button" variant="outline" disabled={currentPage >= totalPages}>Sonraki</Button>
+            </Link>
+          </div>
+        </div>
+      ) : null}
+    </PageShell>
   );
 }
 
-function formatIntakeEntries(value: Prisma.JsonValue | null | undefined) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return [];
+function buildIncomingBasePath(filter: IncomingTicketFilterValue, page: number) {
+  const params = new URLSearchParams();
+
+  if (filter !== "OPEN") {
+    params.set("filter", filter);
   }
 
-  return Object.entries(value as Record<string, Prisma.JsonValue>).map(([key, entryValue]) => ({
-    key,
-    label: humanizeToken(key),
-    value:
-      typeof entryValue === "boolean"
-        ? entryValue
-          ? "Evet"
-          : "Hayır"
-        : typeof entryValue === "number"
-          ? String(entryValue)
-          : typeof entryValue === "string"
-            ? entryValue
-            : JSON.stringify(entryValue),
-  }));
+  if (page > 1) {
+    params.set("page", String(page));
+  }
+
+  const query = params.toString();
+  return query ? `/incoming-tickets?${query}` : "/incoming-tickets";
 }
 
-function humanizeToken(value: string) {
-  return value
-    .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^\w/, (letter) => letter.toLocaleUpperCase("tr-TR"));
+function buildRelatedDocuments(
+  managedDocument: { id: string; documentNo: string; title: string; templateLabel: string } | null | undefined,
+  documentLinks: Array<{
+    relationType: string;
+    document: {
+      id: string;
+      documentNo: string;
+      title: string;
+      templateLabel: string;
+    };
+  }>,
+) {
+  const documents = documentLinks.map((link) => ({
+    id: link.document.id,
+    documentNo: link.document.documentNo,
+    title: link.document.title,
+    templateLabel: link.document.templateLabel,
+    relationType: link.relationType,
+  }));
+
+  if (managedDocument && !documents.some((document) => document.id === managedDocument.id)) {
+    documents.unshift({
+      id: managedDocument.id,
+      documentNo: managedDocument.documentNo,
+      title: managedDocument.title,
+      templateLabel: managedDocument.templateLabel,
+      relationType: "PRIMARY",
+    });
+  }
+
+  return documents;
 }
 
 function getApplicableOperationOptions(
@@ -859,6 +1019,24 @@ function getIncomingFilterValue(value?: string): IncomingTicketFilterValue {
     default:
       return "OPEN";
   }
+}
+
+function getIncomingFilterWhere(filter: IncomingTicketFilterValue): Prisma.TicketWhereInput {
+  if (filter === "ALL") {
+    return {};
+  }
+
+  if (filter === "OPEN") {
+    return {
+      status: {
+        notIn: ["RESOLVED", "CLOSED", "REJECTED"],
+      },
+    };
+  }
+
+  return {
+    status: filter,
+  };
 }
 
 function filterIncomingRows<

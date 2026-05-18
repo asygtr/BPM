@@ -46,7 +46,7 @@ export function Header({
   notifications: HeaderNotification[];
 }) {
   const { theme, resolvedTheme, setTheme } = useTheme();
-  const { mobileOpen, toggleMobile } = useAppShell();
+  const { mobileOpen, toggleMobile, requestNavigation } = useAppShell();
   const pathname = usePathname();
   const prefersReducedMotion = useReducedMotion();
   const unreadCount = notifications.length;
@@ -65,14 +65,14 @@ export function Header({
       animate={prefersReducedMotion ? undefined : { opacity: 1, y: 0 }}
       transition={prefersReducedMotion ? undefined : { duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
       className={cn(
-        "elevated-toolbar fixed left-0 right-0 top-0 z-[80] flex h-16 items-center gap-4 overflow-visible px-4 transition-[left,transform,opacity,background-color,border-color] duration-[var(--motion-base)] ease-[var(--ease-emphasized)] md:px-5 lg:left-[var(--shell-header-left)] lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(32rem,40rem)_minmax(0,1fr)] lg:gap-6",
+        "elevated-toolbar fixed left-0 right-0 top-0 z-[var(--z-header)] flex h-16 items-center gap-4 overflow-visible px-4 transition-[left,transform,opacity,background-color,border-color] duration-[var(--motion-base)] ease-[var(--ease-emphasized)] md:px-5 lg:left-[var(--shell-header-left)] lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(32rem,40rem)_minmax(0,1fr)] lg:gap-6",
         mobileOpen && "max-lg:hidden"
       )}
     >
       <div className="flex min-w-0 items-center gap-3 lg:pl-2">
         <Button
           variant="ghost"
-          className="group h-9 min-w-9 justify-start gap-0 overflow-hidden rounded-2xl px-2.5 py-0 lg:hidden"
+          className="group min-w-11 justify-start gap-0 overflow-hidden rounded-[var(--radius-md)] px-3 py-0 lg:hidden"
           onClick={toggleMobile}
           aria-label="Menüyü aç"
         >
@@ -101,11 +101,9 @@ export function Header({
         <Button
           variant="outline"
           onClick={() => {
-            const nextTheme =
-              (theme === "system" ? resolvedTheme : theme) === "dark" ? "light" : "dark";
-            setTheme(nextTheme);
+            setTheme((theme === "system" ? resolvedTheme : theme) === "dark" ? "light" : "dark");
           }}
-          className="group h-9 min-w-9 justify-start gap-0 overflow-hidden rounded-2xl border-border/80 bg-background/70 px-2.5 py-0"
+          className="group min-w-11 justify-start gap-0 overflow-hidden rounded-[var(--radius-md)] border-border/80 bg-background/70 px-3 py-0 hidden lg:inline-flex"
           aria-label="Temayı değiştir"
         >
           <Sun className="hidden h-4 w-4 shrink-0 dark:block" />
@@ -117,19 +115,26 @@ export function Header({
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="group relative h-9 min-w-9 justify-start gap-0 overflow-hidden rounded-2xl border border-border/80 bg-background/70 px-2.5 py-0" aria-label={notificationLabel}>
+            <Button
+              variant="ghost"
+              className={cn(
+                "group relative min-w-11 justify-start gap-2 overflow-hidden rounded-[var(--radius-md)] border border-border/80 bg-background/70 pl-3 py-0 hidden lg:inline-flex",
+                unreadCount > 0 ? "pr-8" : "pr-2.5"
+              )}
+              aria-label={notificationLabel}
+            >
               <Bell className="h-4 w-4 shrink-0" />
-              <span className="max-w-0 overflow-hidden whitespace-nowrap pl-0 opacity-0 transition-[max-width,opacity,padding] duration-[var(--motion-base)] ease-[var(--ease-standard)] group-hover:max-w-24 group-hover:pl-2 group-hover:opacity-100 group-focus-visible:max-w-24 group-focus-visible:pl-2 group-focus-visible:opacity-100">
+              <span className="max-w-0 shrink-0 overflow-hidden whitespace-nowrap opacity-0 transition-[max-width,opacity] duration-[var(--motion-base)] ease-[var(--ease-standard)] group-hover:max-w-24 group-hover:opacity-100 group-focus-visible:max-w-24 group-focus-visible:opacity-100">
                 Bildirimler
               </span>
               {unreadCount > 0 ? (
-                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">
-                  {Math.min(unreadCount, 9)}
+                <span className="absolute right-1.5 top-1/2 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold leading-none text-white">
+                  {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
               ) : null}
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-80 rounded-2xl border border-border/80 bg-card/95 p-2 shadow-[var(--shadow-lg)]">
+          <DropdownMenuContent align="end" className="w-80 rounded-[var(--radius-lg)] border border-border/80 bg-card/95 p-2 shadow-[var(--shadow-lg)]">
             <DropdownMenuLabel className="px-3 py-2">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1">
@@ -154,11 +159,20 @@ export function Header({
               </div>
             ) : (
               notifications.map((notification) => (
-                <DropdownMenuItem key={notification.id} className="rounded-xl p-0">
-                  <form action={markNotificationReadAndOpen} className="block w-full">
+                <DropdownMenuItem key={notification.id} className="rounded-[var(--radius-md)] p-0">
+                  <form
+                    action={markNotificationReadAndOpen}
+                    className="block w-full"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      requestNavigation({
+                        onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget),
+                      });
+                    }}
+                  >
                     <input type="hidden" name="notificationId" value={notification.id} />
                     <input type="hidden" name="href" value={notification.href} />
-                    <button type="submit" className="block w-full rounded-xl px-3 py-3 text-left">
+                    <button type="submit" className="block w-full rounded-[var(--radius-md)] px-3 py-3 text-left">
                     <p className="text-sm font-medium text-foreground">{notification.title}</p>
                     <p className="mt-1 text-xs leading-5 text-muted-foreground">
                       {notification.description}
@@ -173,8 +187,14 @@ export function Header({
 
         <Button
           variant="outline"
-          className="group h-9 min-w-9 justify-start gap-0 overflow-hidden rounded-2xl border-border/80 bg-background/70 px-2.5 py-0"
-          onClick={() => signOut({ callbackUrl: "/" })}
+          className="group min-w-11 justify-start gap-0 overflow-hidden rounded-[var(--radius-md)] border-border/80 bg-background/70 px-3 py-0"
+          onClick={() => {
+            requestNavigation({
+              onConfirm: () => {
+                signOut({ callbackUrl: "/" });
+              },
+            });
+          }}
           aria-label="Çıkış yap"
         >
           <LogOut className="h-4 w-4 shrink-0" />

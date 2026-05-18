@@ -10,12 +10,20 @@ declare module "next-auth" {
       email?: string | null;
       role: UserRole;
       windowsUsername?: string | null;
+      unitId?: string | null;
+      unitName?: string | null;
+      managedUnitId?: string | null;
+      managedUnitName?: string | null;
     };
   }
 
   interface User {
     role: UserRole;
     windowsUsername?: string | null;
+    unitId?: string | null;
+    unitName?: string | null;
+    managedUnitId?: string | null;
+    managedUnitName?: string | null;
   }
 }
 
@@ -24,5 +32,11 @@ declare module "next-auth/jwt" {
     userId?: string;
     role?: UserRole;
     windowsUsername?: string | null;
+    unitId?: string | null;
+    unitName?: string | null;
+    managedUnitId?: string | null;
+    managedUnitName?: string | null;
+    name?: string | null;
+    email?: string | null;
   }
 }

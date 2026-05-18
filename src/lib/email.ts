@@ -24,6 +24,18 @@ type ResolvedEmailSettings = {
   oauthSenderEmail: string;
 };
 
+type CachedTransporter = {
+  expiresAt: number;
+  key: string;
+  transporter: nodemailer.Transporter | null;
+};
+
+const EMAIL_TRANSPORT_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const globalEmailTransportCache = globalThis as typeof globalThis & {
+  __iticketEmailTransportCache?: CachedTransporter;
+};
+
 function readNumber(value: string | undefined, fallback: number) {
   const parsed = Number.parseInt(value ?? "", 10);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -55,6 +67,22 @@ function hasOauthSettings(settings: ResolvedEmailSettings) {
       settings.oauthClientSecret &&
       settings.oauthSenderEmail
   );
+}
+
+function buildTransportCacheKey(settings: ResolvedEmailSettings) {
+  return [
+    settings.authMode,
+    settings.mailFrom,
+    settings.smtpHost,
+    settings.smtpPort,
+    settings.smtpSecure,
+    settings.smtpUsername,
+    settings.smtpPassword,
+    settings.oauthTenantId,
+    settings.oauthClientId,
+    settings.oauthClientSecret,
+    settings.oauthSenderEmail,
+  ].join("|");
 }
 
 async function resolveEmailSettings(): Promise<ResolvedEmailSettings> {
@@ -108,6 +136,15 @@ async function getOffice365AccessToken(settings: ResolvedEmailSettings) {
 }
 
 async function getTransporter(settings: ResolvedEmailSettings) {
+  const cacheKey = buildTransportCacheKey(settings);
+  const cached = globalEmailTransportCache.__iticketEmailTransportCache;
+
+  if (cached && cached.key === cacheKey && cached.expiresAt > Date.now()) {
+    return cached.transporter;
+  }
+
+  let transporter: nodemailer.Transporter | null = null;
+
   if (settings.authMode === EmailAuthMode.OFFICE365_OAUTH2) {
     if (!hasOauthSettings(settings)) {
       return null;
@@ -115,7 +152,13 @@ async function getTransporter(settings: ResolvedEmailSettings) {
 
     const accessToken = await getOffice365AccessToken(settings);
 
-    return nodemailer.createTransport({
+    transporter = nodemailer.createTransport({
+      pool: true,
+      maxConnections: 5,
+      maxMessages: 100,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       host: settings.smtpHost,
       port: settings.smtpPort,
       secure: settings.smtpSecure,
@@ -125,13 +168,18 @@ async function getTransporter(settings: ResolvedEmailSettings) {
         accessToken,
       },
     });
-  }
+  } else {
+    if (!hasBasicSettings(settings)) {
+      return null;
+    }
 
-  if (!hasBasicSettings(settings)) {
-    return null;
-  }
-
-  return nodemailer.createTransport({
+    transporter = nodemailer.createTransport({
+      pool: true,
+      maxConnections: 5,
+      maxMessages: 100,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       host: settings.smtpHost,
       port: settings.smtpPort,
       secure: settings.smtpSecure,
@@ -140,6 +188,15 @@ async function getTransporter(settings: ResolvedEmailSettings) {
         pass: settings.smtpPassword,
       },
     });
+  }
+
+  globalEmailTransportCache.__iticketEmailTransportCache = {
+    key: cacheKey,
+    transporter,
+    expiresAt: Date.now() + EMAIL_TRANSPORT_CACHE_TTL_MS,
+  };
+
+  return transporter;
 }
 
 export function getAppBaseUrl() {

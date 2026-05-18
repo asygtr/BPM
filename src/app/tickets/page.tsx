@@ -1,8 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { formatIntakeEntries, humanizeToken } from "@/lib/ticket-display-utils";
+import { REQUESTER_VISIBLE_EVENT_TYPES } from "@/lib/app-constants";
 import { SignInPanel } from "@/components/auth/sign-in-panel";
 import { TicketListTable } from "@/components/tickets/ticket-list-table";
-import { Badge } from "@/components/ui/badge";
 import { canManageTicketUpdate, canViewOutgoingTickets, getOutgoingTicketWhere } from "@/lib/permissions";
 import { getLeaveManagerStatusSummary } from "@/lib/leave";
 import { getHedefSureOzeti } from "@/lib/hedef-sure";
@@ -10,26 +11,26 @@ import { getPrimaryServiceTargetSummary, getTicketServiceTargetSummaries } from 
 import { buildApprovalProgress } from "@/lib/approval-chain";
 import type { Prisma } from "@prisma/client";
 import { TicketAssignmentMode, TicketEventVisibility } from "@prisma/client";
+import { PageShell } from "@/components/ui/page-shell";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
+const REQUESTER_REOPEN_WINDOW_DAYS = 7;
+const OUTGOING_TICKETS_PAGE_SIZE = 50;
 
-const requesterVisibleTimelineEventTypes = new Set([
-  "TICKET_CREATED",
-  "TICKET_APPROVED",
-  "TICKET_REJECTED",
-  "TICKET_STATUS_CHANGED",
-  "TICKET_REOPENED",
-  "LEAVE_GATE_EXIT_MARKED",
-]);
+const requesterVisibleTimelineEventTypes = REQUESTER_VISIBLE_EVENT_TYPES;
 
 export default async function TicketsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ ticket?: string }>;
+  searchParams?: Promise<{ ticket?: string; filter?: string; page?: string }>;
 }) {
   const currentUser = await getCurrentUser();
   const resolvedSearchParams = await searchParams;
   const selectedTicketId = resolvedSearchParams?.ticket ?? null;
+  const filterValue = getOutgoingFilterValue(resolvedSearchParams?.filter);
+  const currentPage = Math.max(1, Number.parseInt(resolvedSearchParams?.page ?? "1", 10) || 1);
 
   if (!currentUser) {
     return <SignInPanel />;
@@ -53,63 +54,91 @@ export default async function TicketsPage({
     },
   });
 
-  const tickets = await prisma.ticket.findMany({
-    where: {
-      ...getOutgoingTicketWhere({
-        role: user.role,
-        actorId: user.id,
-        managedUnitId: user.managedUnit?.id ?? null,
-      }),
-      parentTicketId: null,
-    },
-    include: {
-      assignee: {
-        select: {
-          fullName: true,
+  const outgoingWhere = {
+    ...getOutgoingTicketWhere({
+      role: user.role,
+      actorId: user.id,
+      managedUnitId: user.managedUnit?.id ?? null,
+    }),
+    parentTicketId: null,
+  } satisfies Prisma.TicketWhereInput;
+
+  const [tickets, totalTicketCount] = await Promise.all([
+    prisma.ticket.findMany({
+      where: outgoingWhere,
+      include: {
+        assignee: {
+          select: {
+            fullName: true,
+          },
         },
-      },
-      issueGroup: {
-        select: {
-          name: true,
+        issueGroup: {
+          select: {
+            name: true,
+          },
         },
-      },
-      targetUnit: {
-        select: {
-          name: true,
+        targetUnit: {
+          select: {
+            name: true,
+          },
         },
-      },
-      issueTemplate: {
-        select: {
-          title: true,
-          slug: true,
-          requestClass: true,
-          approvalLevels: true,
-          approvalSteps: {
-            orderBy: { sortOrder: "asc" },
-            select: {
-              role: true,
+        managedDocument: {
+          select: {
+            id: true,
+            documentNo: true,
+            title: true,
+            templateLabel: true,
+          },
+        },
+        documentLinks: {
+          select: {
+            relationType: true,
+            document: {
+              select: {
+                id: true,
+                documentNo: true,
+                title: true,
+                templateLabel: true,
+              },
+            },
+          },
+          orderBy: [{ createdAt: "asc" }],
+        },
+        issueTemplate: {
+          select: {
+            title: true,
+            slug: true,
+            requestClass: true,
+            approvalLevels: true,
+            approvalSteps: {
+              orderBy: { sortOrder: "asc" },
+              select: {
+                role: true,
+              },
+            },
+          },
+        },
+        leaveRequest: {
+          select: {
+            gateStatus: true,
+          },
+        },
+        serviceTargets: {
+          include: {
+            policy: {
+              select: {
+                pauseOnWaiting: true,
+              },
             },
           },
         },
       },
-      leaveRequest: {
-        select: {
-          gateStatus: true,
-        },
-      },
-      serviceTargets: {
-        include: {
-          policy: {
-            select: {
-              pauseOnWaiting: true,
-            },
-          },
-        },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
+      orderBy: { createdAt: "desc" },
+      skip: (currentPage - 1) * OUTGOING_TICKETS_PAGE_SIZE,
+      take: OUTGOING_TICKETS_PAGE_SIZE,
+    }),
+    prisma.ticket.count({ where: outgoingWhere }),
+  ]);
 
   const selectedTicket = selectedTicketId
     ? await prisma.ticket.findFirst({
@@ -137,6 +166,28 @@ export default async function TicketsPage({
             select: {
               name: true,
             },
+          },
+          managedDocument: {
+            select: {
+              id: true,
+              documentNo: true,
+              title: true,
+              templateLabel: true,
+            },
+          },
+          documentLinks: {
+            select: {
+              relationType: true,
+              document: {
+                select: {
+                  id: true,
+                  documentNo: true,
+                  title: true,
+                  templateLabel: true,
+                },
+              },
+            },
+            orderBy: [{ createdAt: "asc" }],
           },
           issueTemplate: {
             select: {
@@ -221,6 +272,15 @@ export default async function TicketsPage({
               },
             },
           },
+          attachments: {
+            select: {
+              id: true,
+              name: true,
+              sizeBytes: true,
+              createdAt: true,
+            },
+            orderBy: [{ createdAt: "desc" }],
+          },
         },
       })
     : null;
@@ -246,6 +306,27 @@ export default async function TicketsPage({
           approvalSteps: {
             select: {
               role: true;
+            };
+          };
+        };
+      };
+      managedDocument: {
+        select: {
+          id: true;
+          documentNo: true;
+          title: true;
+          templateLabel: true;
+        };
+      };
+      documentLinks: {
+        select: {
+          relationType: true;
+          document: {
+            select: {
+              id: true;
+              documentNo: true;
+              title: true;
+              templateLabel: true;
             };
           };
         };
@@ -315,6 +396,14 @@ export default async function TicketsPage({
           };
         };
       };
+      attachments: {
+        select: {
+          id: true;
+          name: true;
+          sizeBytes: true;
+          createdAt: true;
+        };
+      };
     };
   }>;
 
@@ -339,7 +428,7 @@ export default async function TicketsPage({
           }),
       })),
       timeline: ticket.events
-        .filter((event) => requesterVisibleTimelineEventTypes.has(event.type) && event.visibility === TicketEventVisibility.PUBLIC)
+        .filter((event) => requesterVisibleTimelineEventTypes.has(event.type as never) && event.visibility === TicketEventVisibility.PUBLIC)
         .map((event) => ({
         type: event.type,
         createdAt: event.createdAt,
@@ -371,6 +460,17 @@ export default async function TicketsPage({
       }),
       intakeEntries: formatIntakeEntries(ticket.intakeDataJson),
       serviceTargets: getTicketServiceTargetSummaries(ticket.serviceTargets),
+      attachments: ticket.attachments.map((attachment) => ({
+        id: attachment.id,
+        name: attachment.name,
+        sizeLabel: `${(attachment.sizeBytes / (1024 * 1024)).toFixed(2)} MB`,
+        createdAt: new Intl.DateTimeFormat("tr-TR", {
+          day: "2-digit",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(attachment.createdAt),
+      })),
     };
   }
 
@@ -378,43 +478,25 @@ export default async function TicketsPage({
     selectedTicket && selectedTicket.id
       ? buildSelectedTicketData(selectedTicket)
       : null;
+  const ticketRowsSource = selectedTicket && !tickets.some((ticket) => ticket.id === selectedTicket.id)
+    ? [selectedTicket, ...tickets]
+    : tickets;
 
-  const acikCount = tickets.filter((ticket) => ticket.status !== "CLOSED" && ticket.status !== "REJECTED").length;
-  const onayCount = tickets.filter((ticket) => ticket.status === "ON_APPROVAL").length;
-  const kapaliCount = tickets.filter((ticket) => ticket.status === "CLOSED").length;
+  function canRequesterReopenTicket(ticket: { status: string; updatedAt: Date }) {
+    if (ticket.status !== "CLOSED") {
+      return false;
+    }
+
+    const deadline = new Date(ticket.updatedAt);
+    deadline.setDate(deadline.getDate() + REQUESTER_REOPEN_WINDOW_DAYS);
+    return new Date() <= deadline;
+  }
 
   return (
-    <div className="space-y-6">
-      <section className="hero-panel p-5">
-        <div className="space-y-3">
-          <Badge className="w-fit border border-violet-200 bg-violet-50 text-violet-700">
-            Takip alanı
-          </Badge>
-          <div className="space-y-1">
-            <h1 className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl">Açtığım kayıtlar</h1>
-            <p className="max-w-2xl text-sm leading-6 text-muted-foreground md:text-base">
-              Açtığınız kayıtların hangi adımda olduğunu, kimde beklediğini ve ne zaman sonuçlandığını bu alandan izleyin.
-            </p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
-              <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Açık kayıt</p>
-              <p className="mt-2 text-3xl font-semibold text-foreground">{acikCount}</p>
-            </div>
-            <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
-              <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Onay bekleyen</p>
-              <p className="mt-2 text-3xl font-semibold text-foreground">{onayCount}</p>
-            </div>
-            <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
-              <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Kapanan</p>
-              <p className="mt-2 text-3xl font-semibold text-foreground">{kapaliCount}</p>
-            </div>
-          </div>
-        </div>
-      </section>
+    <PageShell size="wide">
       <TicketListTable
         title="Açtığım kayıtlar"
-        rows={tickets.map((ticket) => ({
+        rows={ticketRowsSource.map((ticket) => ({
           id: ticket.id,
           ticketNo: ticket.ticketNo,
           createdAt: ticket.createdAt,
@@ -429,6 +511,15 @@ export default async function TicketsPage({
               : null),
           issueGroup: ticket.issueGroup.name,
           issueTemplate: ticket.issueTemplate?.title ?? "Diğer",
+          relatedDocument: ticket.managedDocument
+            ? {
+                id: ticket.managedDocument.id,
+                documentNo: ticket.managedDocument.documentNo,
+                title: ticket.managedDocument.title,
+                templateLabel: ticket.managedDocument.templateLabel,
+              }
+            : null,
+          relatedDocuments: buildRelatedDocuments(ticket.managedDocument, ticket.documentLinks),
           leaveStatusSummary: ticket.leaveRequest
             ? getLeaveManagerStatusSummary({
                 ticketStatus: ticket.status,
@@ -448,45 +539,110 @@ export default async function TicketsPage({
           approvalFlow: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.approvalFlow : null,
           intakeEntries: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.intakeEntries : [],
           serviceTargets: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.serviceTargets : getTicketServiceTargetSummaries(ticket.serviceTargets),
+          attachments: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.attachments : [],
           updates: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.updates : [],
           timeline: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.timeline : [],
-          canReopen: ticket.status === "CLOSED",
+          canReopen: canRequesterReopenTicket(ticket),
         }))}
         emptyMessage="Henüz kayıt açmadınız."
         assigneeLabel="Şu an sorumlu"
         basePath="/tickets"
         selectedTicketId={selectedTicketId}
         variant="outgoing"
+        filterValue={filterValue}
       />
-    </div>
+      {!selectedTicketId ? (
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card/80 px-4 py-3">
+          <p className="text-sm text-muted-foreground">
+            Sayfa {currentPage} / {Math.max(1, Math.ceil(totalTicketCount / OUTGOING_TICKETS_PAGE_SIZE))} • Toplam {totalTicketCount} kayıt
+          </p>
+          <div className="flex items-center gap-2">
+            <Link href={buildOutgoingBasePath(filterValue, Math.max(1, currentPage - 1))} aria-disabled={currentPage <= 1}>
+              <Button type="button" variant="outline" disabled={currentPage <= 1}>Önceki</Button>
+            </Link>
+            <Link
+              href={buildOutgoingBasePath(
+                filterValue,
+                Math.min(Math.max(1, Math.ceil(totalTicketCount / OUTGOING_TICKETS_PAGE_SIZE)), currentPage + 1),
+              )}
+              aria-disabled={currentPage >= Math.max(1, Math.ceil(totalTicketCount / OUTGOING_TICKETS_PAGE_SIZE))}
+            >
+              <Button
+                type="button"
+                variant="outline"
+                disabled={currentPage >= Math.max(1, Math.ceil(totalTicketCount / OUTGOING_TICKETS_PAGE_SIZE))}
+              >
+                Sonraki
+              </Button>
+            </Link>
+          </div>
+        </div>
+      ) : null}
+    </PageShell>
   );
 }
 
-function formatIntakeEntries(value: Prisma.JsonValue | null | undefined) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return [];
+type OutgoingFilterValue = "ALL" | "NEW" | "ON_APPROVAL" | "IN_PROGRESS" | "WAITING" | "RESOLVED" | "CLOSED" | "REJECTED";
+
+function buildOutgoingBasePath(filter: OutgoingFilterValue, page: number) {
+  const params = new URLSearchParams();
+
+  if (filter !== "ALL") {
+    params.set("filter", filter);
   }
 
-  return Object.entries(value as Record<string, Prisma.JsonValue>).map(([key, entryValue]) => ({
-    key,
-    label: humanizeToken(key),
-    value:
-      typeof entryValue === "boolean"
-        ? entryValue
-          ? "Evet"
-          : "Hayır"
-        : typeof entryValue === "number"
-          ? String(entryValue)
-          : typeof entryValue === "string"
-            ? entryValue
-            : JSON.stringify(entryValue),
-  }));
+  if (page > 1) {
+    params.set("page", String(page));
+  }
+
+  const query = params.toString();
+  return query ? `/tickets?${query}` : "/tickets";
 }
 
-function humanizeToken(value: string) {
-  return value
-    .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^\w/, (letter) => letter.toLocaleUpperCase("tr-TR"));
+function getOutgoingFilterValue(value?: string): OutgoingFilterValue {
+  switch (value) {
+    case "NEW":
+    case "ON_APPROVAL":
+    case "IN_PROGRESS":
+    case "WAITING":
+    case "RESOLVED":
+    case "CLOSED":
+    case "REJECTED":
+      return value;
+    default:
+      return "ALL";
+  }
+}
+
+function buildRelatedDocuments(
+  managedDocument: { id: string; documentNo: string; title: string; templateLabel: string } | null | undefined,
+  documentLinks: Array<{
+    relationType: string;
+    document: {
+      id: string;
+      documentNo: string;
+      title: string;
+      templateLabel: string;
+    };
+  }>,
+) {
+  const documents = documentLinks.map((link) => ({
+    id: link.document.id,
+    documentNo: link.document.documentNo,
+    title: link.document.title,
+    templateLabel: link.document.templateLabel,
+    relationType: link.relationType,
+  }));
+
+  if (managedDocument && !documents.some((document) => document.id === managedDocument.id)) {
+    documents.unshift({
+      id: managedDocument.id,
+      documentNo: managedDocument.documentNo,
+      title: managedDocument.title,
+      templateLabel: managedDocument.templateLabel,
+      relationType: "PRIMARY",
+    });
+  }
+
+  return documents;
 }

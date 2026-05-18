@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getCurrentUser } from "@/lib/auth";
 import { searchGlobal } from "@/lib/global-search";
+import { PageShell } from "@/components/ui/page-shell";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export default async function SearchPage({
     : { users: [], tickets: [] };
 
   return (
-    <div className="space-y-6">
+    <PageShell>
       <section className="hero-panel p-6">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Arama sonuçları</h1>
         <p className="mt-2 text-sm text-muted-foreground">
@@ -46,12 +47,24 @@ export default async function SearchPage({
             <CardTitle>Kişiler</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {results.users.length > 0 ? results.users.map((user) => (
-              <Link key={user.id} href={user.href ?? "#"} className="block rounded-2xl border border-border/70 bg-background/80 px-4 py-4 transition hover:bg-muted/50">
-                <div className="text-sm font-semibold text-foreground">{user.fullName}</div>
-                <div className="mt-1 text-xs text-muted-foreground">{[user.roleLabel, user.unitName ?? "Departman yok", user.email].join(" • ")}</div>
-              </Link>
-            )) : <div className="text-sm text-muted-foreground">Eşleşen kişi bulunamadı.</div>}
+            {results.users.length > 0 ? results.users.map((user) => {
+              const content = (
+                <>
+                  <div className="text-sm font-semibold text-foreground">{user.fullName}</div>
+                  <div className="mt-1 text-xs text-muted-foreground">{[user.roleLabel, user.unitName ?? "Departman yok", user.email].join(" • ")}</div>
+                </>
+              );
+
+              return user.href ? (
+                <Link key={user.id} href={user.href} className="block rounded-2xl border border-border/70 bg-background/80 px-4 py-4 transition hover:bg-muted/50">
+                  {content}
+                </Link>
+              ) : (
+                <div key={user.id} className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4">
+                  {content}
+                </div>
+              );
+            }) : <div className="text-sm text-muted-foreground">Eşleşen kişi bulunamadı.</div>}
           </CardContent>
         </Card>
 
@@ -70,6 +83,6 @@ export default async function SearchPage({
           </CardContent>
         </Card>
       </div>
-    </div>
+    </PageShell>
   );
 }

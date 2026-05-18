@@ -16,7 +16,7 @@ const DialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn("fixed inset-0 z-50 bg-slate-950/72", className)}
+    className={cn("ui-overlay", className)}
     {...props}
   />
 ));
@@ -24,20 +24,22 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    overlayClassName?: string;
+  }
+>(({ className, children, overlayClassName, ...props }, ref) => (
   <DialogPortal>
-    <DialogOverlay />
+    <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 w-[min(1080px,calc(100vw-2rem))] max-h-[90vh] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[var(--radius-xl)] border border-border bg-background shadow-[var(--shadow-sm)]",
+        "ui-floating-surface fixed left-1/2 top-1/2 z-[var(--z-dialog)] w-[min(1080px,calc(100vw-2rem))] max-h-[90vh] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[var(--radius-lg)]",
         className
       )}
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="focus-ring absolute right-4 top-4 rounded-full border border-border/70 bg-background p-2 text-muted-foreground transition hover:text-foreground">
+      <DialogPrimitive.Close className="focus-ring absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-[var(--radius-md)] border border-border/70 bg-[hsl(var(--surface-1))] text-muted-foreground transition hover:bg-[hsl(var(--surface-hover))] hover:text-foreground">
         <X className="h-4 w-4" />
         <span className="sr-only">Kapat</span>
       </DialogPrimitive.Close>

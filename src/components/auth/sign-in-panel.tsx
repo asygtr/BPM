@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { signIn } from "next-auth/react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -10,17 +11,11 @@ type SignInPanelProps = {
 };
 
 function getAuthErrorMessage(error: string | null | undefined) {
-  if (!error) {
-    return null;
-  }
-
+  if (!error) return null;
   switch (error) {
-    case "CredentialsSignin":
-      return "Giriş başarısız. Bilgileriniz doğrulanamadı.";
-    case "AccessDenied":
-      return "Bu hesabın giriş izni yok.";
-    default:
-      return "Giriş sırasında bir hata oluştu. Lütfen tekrar deneyin.";
+    case "CredentialsSignin": return "Giriş başarısız. Bilgileriniz doğrulanamadı.";
+    case "AccessDenied": return "Bu hesabın giriş izni yok.";
+    default: return "Giriş sırasında bir hata oluştu. Lütfen tekrar deneyin.";
   }
 }
 
@@ -51,6 +46,7 @@ export function SignInPanel({ authError }: SignInPanelProps) {
 
     window.location.href = result.url || "/";
   }
+
   return (
     <div className="mx-auto flex min-h-screen max-w-md items-center px-4 py-10">
       <Card className="w-full border-0 bg-card shadow-[var(--shadow-sm)]">
@@ -68,6 +64,7 @@ export function SignInPanel({ authError }: SignInPanelProps) {
                   type="text"
                   value={adminUsername}
                   onChange={(event) => setAdminUsername(event.target.value)}
+                  autoComplete="username"
                   className="native-field h-11 bg-background px-3"
                 />
               </label>
@@ -77,13 +74,19 @@ export function SignInPanel({ authError }: SignInPanelProps) {
                   type="password"
                   value={adminPassword}
                   onChange={(event) => setAdminPassword(event.target.value)}
+                  autoComplete="current-password"
                   className="native-field h-11 bg-background px-3"
                 />
               </label>
             </div>
 
-            <Button type="submit" className="h-11 w-full" disabled={adminPending}>
-              {adminPending ? "Giriş yapılıyor" : "Giriş yap"}
+            <Button type="submit" className="h-11 w-full gap-2" disabled={adminPending}>
+              {adminPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Giriş yapılıyor...
+                </>
+              ) : "Giriş yap"}
             </Button>
 
             {adminError ? <p className="text-sm text-rose-600">{adminError}</p> : null}

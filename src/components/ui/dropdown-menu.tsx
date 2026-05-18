@@ -91,7 +91,7 @@ function DropdownMenuContent({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50"
+            className="fixed inset-0 z-[var(--z-menu-backdrop)]"
             onClick={() => setOpen(false)}
           />
           {/* Menu */}
@@ -101,7 +101,7 @@ function DropdownMenuContent({
             exit={{ opacity: 0, scale: 0.985, y: -6 }}
             transition={{ duration: 0.14, ease: [0.2, 0.8, 0.2, 1] }}
             className={cn(
-              "absolute z-50 min-w-[8rem] overflow-hidden rounded-[var(--radius-lg)] border border-[hsl(var(--border-subtle))] bg-[hsl(var(--color-popover)/0.94)] p-1 text-popover-foreground shadow-[var(--shadow-lg)] backdrop-blur-xl",
+              "ui-floating-surface absolute z-[var(--z-menu-content)] min-w-[8rem] overflow-hidden rounded-[var(--radius-lg)] p-1",
               side === "bottom" && "top-full mt-2",
               side === "top" && "bottom-full mb-2",
               align === "start" && "left-0",

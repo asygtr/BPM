@@ -1,12 +1,12 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import { Sidebar } from "@/components/sidebar";
 import { Header } from "@/components/header";
 import { MotionWrapper } from "@/components/motion-wrapper";
 import { useAppShell } from "@/components/app-shell";
 import { cn } from "@/lib/utils";
 import { UserRole } from "@prisma/client";
+import { useNotificationStream } from "@/lib/use-notification-stream";
 
 type HeaderNotification = {
   id: string;
@@ -34,41 +34,34 @@ export function AppShellFrame({
   hasAdminAccess: boolean;
 }) {
   const { collapsed } = useAppShell();
-  const prefersReducedMotion = useReducedMotion();
+  useNotificationStream();
 
   return (
-    <motion.div
-      animate={
-        prefersReducedMotion
-          ? undefined
-          : {
-              ["--shell-sidebar-width" as string]: collapsed ? "5rem" : "17.75rem",
-              ["--shell-header-left" as string]: collapsed ? "5rem" : "17.75rem",
-              ["--shell-main-left" as string]: "0rem",
-            }
-      }
-      transition={
-        prefersReducedMotion
-          ? undefined
-          : {
-              duration: 0.22,
-              ease: [0.2, 0.8, 0.2, 1],
-            }
+    <div
+      style={
+        {
+          ["--shell-sidebar-width" as string]: collapsed ? "5rem" : "17.75rem",
+          ["--shell-header-left" as string]: collapsed ? "5rem" : "17.75rem",
+          ["--shell-main-left" as string]: "0rem",
+        }
       }
       className={cn(
-        "premium-grid flex min-h-screen bg-background text-foreground",
+        "premium-grid flex min-h-screen bg-background text-foreground transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-standard)]",
         "[--shell-sidebar-width:17.75rem]",
         "[--shell-header-left:17.75rem]",
         "[--shell-main-left:0rem]"
       )}
     >
-      <Sidebar currentUser={{ ...currentUser, unitName: currentUser.unit?.name ?? null }} hasAdminAccess={hasAdminAccess} />
+      <Sidebar currentUser={{ ...currentUser, unitName: currentUser.unit?.name ?? null }} notifications={notifications} hasAdminAccess={hasAdminAccess} />
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
         <Header currentUser={{ ...currentUser, unitName: currentUser.unit?.name ?? null }} notifications={notifications} />
-        <main className="relative min-w-0 flex-1 pb-8 pt-18 pr-0" style={{ paddingLeft: "var(--shell-main-left)" }}>
+        <main
+          className="relative min-w-0 flex-1 overflow-x-hidden pb-8 pt-18 transition-[padding,width] duration-[var(--motion-base)] ease-[var(--ease-emphasized)]"
+          style={{ paddingLeft: "var(--shell-main-left)" }}
+        >
           <MotionWrapper>{children}</MotionWrapper>
         </main>
       </div>
-    </motion.div>
+    </div>
   );
 }

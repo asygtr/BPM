@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useUiConfig } from "@/components/ui-config-provider";
+import { useAppShell } from "@/components/app-shell";
 
 type ServiceTargetPolicyRow = {
   id: string;
@@ -229,6 +230,7 @@ function ServiceTargetPolicyRowView({
   const [deleteState, deleteAction] = useActionState<AdminActionState, FormData>(deleteServiceTargetPolicy, {
     status: "idle",
   });
+  const { requestConfirmation } = useAppShell();
 
   if (isEditing) {
     const formId = `service-target-${policy.id}`;
@@ -357,9 +359,14 @@ function ServiceTargetPolicyRowView({
                 type="submit"
                 className="font-medium text-red-600 hover:text-red-800"
                 onClick={(event) => {
-                  if (!confirm(`"${policy.name}" hedefini silmek istiyor musunuz?`)) {
-                    event.preventDefault();
-                  }
+                  event.preventDefault();
+                  requestConfirmation({
+                    title: "Hizmet hedefi silinsin mi?",
+                    message: `"${policy.name}" hedef politikası kalıcı olarak silinecek.`,
+                    confirmLabel: "Hedefi sil",
+                    variant: "destructive",
+                    onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
+                  });
                 }}
               >
                 Sil

@@ -13,6 +13,7 @@ import {
   type AdminActionState,
 } from "@/app/actions/admin";
 import { useUiConfig } from "@/components/ui-config-provider";
+import { useAppShell } from "@/components/app-shell";
 
 type WorkflowDefinition = {
   id: number;
@@ -161,6 +162,7 @@ function IssueGroupRow({ group }: { group: IssueGroupOption }) {
   const [deleteState, deleteAction] = useActionState<AdminActionState, FormData>(deleteIssueGroupDefinition, {
     status: "idle",
   });
+  const { requestConfirmation } = useAppShell();
 
   return (
     <div className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4">
@@ -214,9 +216,14 @@ function IssueGroupRow({ group }: { group: IssueGroupOption }) {
           <button
             type="submit"
             onClick={(event) => {
-              if (!confirm(`${group.name} grubunu silmek istiyor musunuz?`)) {
-                event.preventDefault();
-              }
+              event.preventDefault();
+              requestConfirmation({
+                title: "Sorun grubu silinsin mi?",
+                message: `${group.name} grubu kalıcı olarak silinecek.`,
+                confirmLabel: "Grubu sil",
+                variant: "destructive",
+                onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
+              });
             }}
             className="rounded-[var(--radius-md)] bg-rose-600 px-3 py-1.5 font-medium text-white transition hover:bg-rose-700"
           >
@@ -364,6 +371,7 @@ function WorkflowRow({
   const [deleteState, deleteAction] = useActionState<AdminActionState, FormData>(deleteIssueTemplateDefinition, {
     status: "idle",
   });
+  const { requestConfirmation } = useAppShell();
 
   return (
     <article className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4">
@@ -412,9 +420,14 @@ function WorkflowRow({
             <button
               type="submit"
               onClick={(event) => {
-                if (!confirm(`${definition.title} kategorisini silmek istiyor musunuz?`)) {
-                  event.preventDefault();
-                }
+                event.preventDefault();
+                requestConfirmation({
+                  title: "Kategori silinsin mi?",
+                  message: `${definition.title} kategorisi kalıcı olarak silinecek.`,
+                  confirmLabel: "Kategoriyi sil",
+                  variant: "destructive",
+                  onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
+                });
               }}
               className="rounded-[var(--radius-md)] bg-rose-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-rose-700"
             >

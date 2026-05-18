@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { Building2, PencilLine, Plus, Trash2, UserRoundCog } from "lucide-react";
 import { createUnit, updateUnit, deleteUnit, AdminActionState } from "@/app/actions/admin";
+import { useAppShell } from "@/components/app-shell";
 
 interface Unit {
   id: string;
@@ -166,6 +167,7 @@ function UnitCard({
   const [isEditing, setIsEditing] = useState(false);
   const [state, action] = useActionState<AdminActionState, FormData>(updateUnit, { status: "idle" });
   const [deleteState, deleteAction] = useActionState<AdminActionState, FormData>(deleteUnit, { status: "idle" });
+  const { requestConfirmation } = useAppShell();
 
   return (
     <article className="surface-1 rounded-[var(--radius-xl)] border p-5">
@@ -276,9 +278,14 @@ function UnitCard({
               <button
                 type="submit"
                 onClick={(event) => {
-                  if (!confirm(`${unit.name} departmanını silmek istiyor musunuz?`)) {
-                    event.preventDefault();
-                  }
+                  event.preventDefault();
+                  requestConfirmation({
+                    title: "Departman silinsin mi?",
+                    message: `${unit.name} departmanı kalıcı olarak silinecek. Bağlı kayıtlar varsa işlem zaten engellenecek.`,
+                    confirmLabel: "Departmanı sil",
+                    variant: "destructive",
+                    onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
+                  });
                 }}
                 className="inline-flex items-center gap-2 rounded-[var(--radius-md)] bg-rose-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-rose-700"
               >

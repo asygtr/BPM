@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { canViewGateBoard } from "@/lib/permissions";
 import { markLeaveGateExitFormAction } from "@/app/actions/tickets";
 import { getLeaveDurationLabel, getLeaveGateStatusLabel, getLeaveTypeLabel } from "@/lib/leave";
+import { PageShell } from "@/components/ui/page-shell";
 
 export const dynamic = "force-dynamic";
 
@@ -73,7 +74,7 @@ export default async function GatePage() {
   const exitedLeaves = leaveTickets.filter((ticket) => ticket.leaveRequest?.gateStatus === "EXITED");
 
   return (
-    <div className="space-y-6">
+    <PageShell>
       <section className="hero-panel p-5">
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Nizamiye izin ekranı</h1>
         <p className="mt-2 text-sm text-muted-foreground">Bugün izni aktif olan personeller burada izlenir. Çıkış yapan personeli tek tuşla işaretleyebilirsiniz.</p>
@@ -142,7 +143,7 @@ export default async function GatePage() {
           {exitedLeaves.length === 0 ? <EmptyCard text="Bugün çıkış kaydı yapılan personel yok." /> : null}
         </div>
       </section>
-    </div>
+    </PageShell>
   );
 }
 

@@ -1,4 +1,5 @@
 import { EmailAuthMode } from "@prisma/client";
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { defaultRequestCategories, defaultServiceAreas, defaultUiLabels, getUiConfigFromSettings, toPrettyJson } from "@/lib/ui-config";
 
@@ -36,7 +37,40 @@ export type EmailSettingsView = {
   uiLabelsJson: string;
 };
 
+const getCachedGlobalAppSettings = unstable_cache(
+  async () =>
+    prisma.appSettings.findUnique({
+      where: { key: GLOBAL_APP_SETTINGS_KEY },
+      include: {
+        directorApprover: {
+          select: {
+            id: true,
+            fullName: true,
+          },
+        },
+        fallbackAssignee: {
+          select: {
+            id: true,
+            fullName: true,
+          },
+        },
+        hrUnit: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    }),
+  ["global-app-settings"],
+  { revalidate: 30 }
+);
+
 export async function getGlobalAppSettings() {
+  return getCachedGlobalAppSettings();
+}
+
+export async function getGlobalAppSettingsUncached() {
   return prisma.appSettings.findUnique({
     where: { key: GLOBAL_APP_SETTINGS_KEY },
     include: {

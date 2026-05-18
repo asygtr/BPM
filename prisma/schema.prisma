@@ -107,6 +107,11 @@ enum TicketRequestModel {
   DYNAMIC
 }
 
+enum MaterialCategory {
+  CONSUMABLE
+  EQUIPMENT
+}
+
 enum TicketBusinessStatus {
   OPEN
   IN_DISCOVERY
@@ -114,6 +119,35 @@ enum TicketBusinessStatus {
   WAITING_EXTERNAL
   COMPLETED
   CANCELLED
+}
+
+enum ManagedDocumentStatus {
+  DRAFT
+  READY
+  IN_PROCESS
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ManagedDocumentDepartment {
+  FINANCE
+  ACCOUNTING
+  HR
+  ADMINISTRATIVE
+  LEGAL
+  GENERAL
+}
+
+enum ManagedDocumentLetterheadType {
+  SYSTEM
+  CUSTOM_UPLOAD
+}
+
+enum TicketDocumentRelationType {
+  PRIMARY
+  ATTACHMENT
+  GENERATED
 }
 
 enum WorkflowDefinitionScopeType {
@@ -279,6 +313,10 @@ model User {
   tasks           TicketTask[]    @relation("TicketTaskAssignee")
   leaveGateEvents LeaveRequest[]
   notifications   UserNotification[]
+  managedDocuments ManagedDocument[]
+  attachedDocumentLinks TicketDocumentLink[] @relation("TicketDocumentLinksAttachedBy")
+  ticketAttachments TicketAttachment[]      @relation("TicketAttachmentAddedBy")
+  ticketMaterials   TicketMaterial[]        @relation("TicketMaterialAddedBy")
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
@@ -394,6 +432,7 @@ model Ticket {
   ticketNo        String          @unique
   title           String
   parentTicketId  String?
+  managedDocumentId String?
   requesterId     String
   requester       User            @relation("RequestedTickets", fields: [requesterId], references: [id], onDelete: Cascade)
   originalRequesterId String?
@@ -437,14 +476,20 @@ model Ticket {
   processInstances ProcessInstance[]
   assessments    Assessment[]
   assets         Asset[]
+  attachments    TicketAttachment[]
+  materials      TicketMaterial[]
   serviceTargets TicketServiceTarget[]
   leaveRequest    LeaveRequest?
+  managedDocument ManagedDocument? @relation("ManagedDocumentTickets", fields: [managedDocumentId], references: [id], onDelete: SetNull)
+  processedManagedDocuments ManagedDocument[] @relation("ManagedDocumentProcessTicket")
+  documentLinks   TicketDocumentLink[]
   parentTicket    Ticket?         @relation("TicketHierarchy", fields: [parentTicketId], references: [id], onDelete: SetNull)
   childTickets    Ticket[]        @relation("TicketHierarchy")
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
   @@index([status, assigneeId])
+  @@index([managedDocumentId, createdAt])
   @@index([parentTicketId, status, createdAt])
   @@index([requesterId, createdAt])
   @@index([originalRequesterId, createdAt])
@@ -476,6 +521,58 @@ model LeaveRequest {
   @@index([startDate, endDate])
   @@index([gateStatus, startDate, endDate])
   @@map("leave_requests")
+}
+
+model ManagedDocument {
+  id                    String                       @id @default(uuid())
+  documentNo            String                       @unique
+  createdById           String
+  createdBy             User                         @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  title                 String
+  templateKey           String
+  templateLabel         String
+  department            ManagedDocumentDepartment
+  status                ManagedDocumentStatus       @default(DRAFT)
+  letterheadType        ManagedDocumentLetterheadType @default(SYSTEM)
+  systemLetterheadKey   String?
+  customLetterheadName  String?
+  customLetterheadMimeType String?
+  customLetterheadBytes Bytes?
+  fieldSchemaJson       Json?
+  fieldValuesJson       Json?
+  tableSchemaJson       Json?
+  tableRowsJson         Json?
+  lastProcessedTicketId String?
+  lastProcessedTicket   Ticket?                     @relation("ManagedDocumentProcessTicket", fields: [lastProcessedTicketId], references: [id], onDelete: SetNull)
+  tickets               Ticket[]                    @relation("ManagedDocumentTickets")
+  ticketLinks           TicketDocumentLink[]
+  createdAt             DateTime                     @default(now())
+  updatedAt             DateTime                     @updatedAt
+
+  @@index([createdById, status, createdAt])
+  @@index([department, createdAt])
+  @@index([lastProcessedTicketId, updatedAt])
+  @@map("managed_documents")
+}
+
+model TicketDocumentLink {
+  id           String                     @id @default(uuid())
+  ticketId     String
+  documentId   String
+  relationType TicketDocumentRelationType @default(ATTACHMENT)
+  attachedById String?
+  note         String?
+  createdAt    DateTime                   @default(now())
+  updatedAt    DateTime                   @updatedAt
+
+  ticket       Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  document     ManagedDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  attachedBy   User?          @relation("TicketDocumentLinksAttachedBy", fields: [attachedById], references: [id], onDelete: SetNull)
+
+  @@unique([ticketId, documentId])
+  @@index([documentId, relationType, createdAt])
+  @@index([ticketId, relationType, createdAt])
+  @@map("ticket_document_links")
 }
 
 model TicketComment {
@@ -974,4 +1071,43 @@ model Asset {
 
   @@index([ticketId, assetType])
   @@map("assets")
+}
+
+model TicketAttachment {
+  id         String   @id @default(uuid())
+  ticketId   String
+  addedById  String
+  name       String
+  mimeType   String
+  sizeBytes  Int
+  fileBytes  Bytes
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  ticket  Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  addedBy User   @relation("TicketAttachmentAddedBy", fields: [addedById], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@index([addedById, createdAt])
+  @@map("ticket_attachments")
+}
+
+model TicketMaterial {
+  id         String           @id @default(uuid())
+  ticketId   String
+  addedById  String
+  name       String
+  category   MaterialCategory
+  quantity   Decimal          @db.Decimal(10, 2)
+  unit       String
+  note       String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  ticket  Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  addedBy User   @relation("TicketMaterialAddedBy", fields: [addedById], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, category, createdAt])
+  @@index([addedById, createdAt])
+  @@map("ticket_materials")
 }

@@ -31,6 +31,7 @@ export function ThemeProvider({
   children,
   defaultTheme = "system",
   storageKey = "iticket-ui-theme",
+  disableTransitionOnChange = false,
   ...props
 }: ThemeProviderProps) {
   const [theme, setThemeState] = React.useState<Theme>(() => {
@@ -76,10 +77,20 @@ export function ThemeProvider({
 
   const setTheme = React.useCallback(
     (newTheme: Theme) => {
+      if (disableTransitionOnChange && typeof window !== "undefined") {
+        const root = window.document.documentElement;
+        root.dataset.themeChanging = "true";
+        window.requestAnimationFrame(() => {
+          window.setTimeout(() => {
+            delete root.dataset.themeChanging;
+          }, 120);
+        });
+      }
+
       localStorage.setItem(storageKey, newTheme);
       setThemeState(newTheme);
     },
-    [storageKey]
+    [disableTransitionOnChange, storageKey]
   );
 
   const value = React.useMemo(

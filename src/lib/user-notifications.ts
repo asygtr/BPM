@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { pushNotificationToUser } from "@/lib/notification-stream";
 
 export async function createUserNotifications(
   tx: Prisma.TransactionClient,
@@ -27,4 +28,9 @@ export async function createUserNotifications(
   await tx.userNotification.createMany({
     data: payload,
   });
+
+  // SSE stream üzerinden bağlı kullanıcılara anlık bildir
+  for (const notification of payload) {
+    pushNotificationToUser(notification.userId);
+  }
 }

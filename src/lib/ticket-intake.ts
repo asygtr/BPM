@@ -9,32 +9,28 @@ type IntakeFieldDefinition = {
 };
 
 export async function allocateTicketNoFromTx(tx: Prisma.TransactionClient) {
-  const [latestTicket, counter] = await Promise.all([
-    tx.ticket.findFirst({
-      select: { ticketNo: true },
-      orderBy: { ticketNo: "desc" },
-    }),
-    tx.ticketCounter.upsert({
-      where: { key: "TICKET" },
-      update: {},
-      create: {
-        key: "TICKET",
-        value: 0,
-      },
-    }),
-  ]);
-
-  const latestIssuedNo = latestTicket?.ticketNo
-    ? Number.parseInt(latestTicket.ticketNo.replace("TKT-", ""), 10) || 0
-    : 0;
-  const nextValue = Math.max(counter.value, latestIssuedNo) + 1;
-
-  await tx.ticketCounter.update({
+  await tx.ticketCounter.upsert({
     where: { key: "TICKET" },
-    data: { value: nextValue },
+    update: {},
+    create: {
+      key: "TICKET",
+      value: 0,
+    },
   });
 
-  return `TKT-${String(nextValue).padStart(4, "0")}`;
+  const counter = await tx.ticketCounter.update({
+    where: { key: "TICKET" },
+    data: {
+      value: {
+        increment: 1,
+      },
+    },
+    select: {
+      value: true,
+    },
+  });
+
+  return `TKT-${String(counter.value).padStart(4, "0")}`;
 }
 
 export async function allocateTicketNo() {

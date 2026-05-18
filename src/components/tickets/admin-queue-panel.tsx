@@ -15,6 +15,7 @@ import { ArrowLeft, Clock3, ShieldCheck } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   TicketPriorityBadge,
@@ -114,6 +115,19 @@ export type QueueTicket = {
     label: string;
     value: string;
   }>;
+  relatedDocument?: {
+    id: string;
+    documentNo: string;
+    title: string;
+    templateLabel: string;
+  } | null;
+  relatedDocuments?: Array<{
+    id: string;
+    documentNo: string;
+    title: string;
+    templateLabel: string;
+    relationType?: string | null;
+  }>;
   assessments?: Array<{
     id: string;
     assessmentKey: string;
@@ -140,6 +154,23 @@ export type QueueTicket = {
     status: TicketStatus;
     assigneeName?: string | null;
   }>;
+  materials?: Array<{
+    id: string;
+    name: string;
+    category: "CONSUMABLE" | "EQUIPMENT";
+    quantity: string;
+    unit: string;
+    note?: string | null;
+    addedByName: string;
+    createdAt: string;
+  }>;
+  attachments?: Array<{
+    id: string;
+    name: string;
+    sizeLabel: string;
+    createdAt: string;
+  }>;
+  canManageMaterials?: boolean;
 };
 
 type QueueSummaryProps = {
@@ -508,6 +539,32 @@ function TicketDetailPanel({
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Talep detayı</p>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">{ticket.description?.trim() || "Bu kayıt için girilmiş açıklama yok."}</p>
               </div>
+
+              {(ticket.relatedDocuments?.length || ticket.relatedDocument) ? (
+                <div className="rounded-2xl border border-border/70 bg-card/80 px-4 py-4 shadow-[var(--shadow-xs)]">
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Bağlı evraklar</p>
+                  <div className="mt-3 space-y-3">
+                    {(ticket.relatedDocuments?.length ? ticket.relatedDocuments : ticket.relatedDocument ? [ticket.relatedDocument] : []).map((document) => {
+                      const relationType = "relationType" in document && typeof document.relationType === "string" ? document.relationType : null;
+
+                      return (
+                        <div key={document.id} className="rounded-xl border border-border/60 bg-background/80 px-3 py-3">
+                          <p className="text-sm font-medium text-foreground">{document.documentNo} - {document.title}</p>
+                          <p className="mt-1 text-sm text-muted-foreground">
+                            {document.templateLabel}
+                            {relationType ? ` • ${getDocumentRelationLabel(relationType)}` : ""}
+                          </p>
+                          <div className="mt-3">
+                            <Link href={`/documents/${document.id}`} target="_blank">
+                              <Button type="button" variant="outline" size="sm">Belgeyi görüntüle</Button>
+                            </Link>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <div>
@@ -622,6 +679,43 @@ function TicketDetailPanel({
           </div>
         ) : null}
 
+        {ticket.attachments?.length ? (
+          <div className="mt-5 rounded-2xl border border-border/70 bg-card/75 px-4 py-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Dosya ekleri</p>
+            <div className="mt-3 space-y-3">
+              {ticket.attachments.map((attachment) => (
+                <div key={attachment.id} className="rounded-xl border border-border/60 bg-background/80 px-3 py-3">
+                  <p className="text-sm font-medium text-foreground">{attachment.name}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{attachment.sizeLabel} • {attachment.createdAt}</p>
+                  <div className="mt-3">
+                    <Link href={`/api/ticket-attachments/${attachment.id}`} target="_blank">
+                      <Button type="button" variant="outline" size="sm">Dosyayı indir</Button>
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {ticket.materials?.length ? (
+          <div className="mt-5 rounded-2xl border border-border/70 bg-card/75 px-4 py-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Malzeme kullanımı</p>
+            <div className="mt-3 space-y-3">
+              {ticket.materials.map((material) => (
+                <div key={material.id} className="rounded-xl border border-border/60 bg-background/80 px-3 py-3">
+                  <p className="text-sm font-medium text-foreground">{material.name}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {material.quantity} {material.unit} • {material.category === "CONSUMABLE" ? "Sarf" : "Ekipman"}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">{material.addedByName} • {material.createdAt}</p>
+                  {material.note ? <p className="mt-2 text-sm text-foreground">{material.note}</p> : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         {ticket.intakeEntries?.length ? (
           <div className="mt-5 rounded-2xl border border-border/70 bg-card/75 px-4 py-4">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">İlk ihtiyaç girdileri</p>
@@ -644,7 +738,15 @@ function TicketDetailPanel({
         canDelegate={ticket.canDelegate}
         availableUnits={ticket.availableUnits}
       />
-      {showItActions && ticket.canOperate !== false ? <TicketOperationForm ticketId={ticket.id} status={ticket.status} operationOptions={ticket.operationOptions ?? []} /> : null}
+      {showItActions && ticket.canOperate !== false ? (
+        <TicketOperationForm
+          ticketId={ticket.id}
+          status={ticket.status}
+          operationOptions={ticket.operationOptions ?? []}
+          materials={ticket.materials ?? []}
+          canManageMaterials={ticket.canManageMaterials ?? false}
+        />
+      ) : null}
 
       <MotionGroup className="space-y-4">
         <MotionItem>
@@ -704,6 +806,16 @@ function TicketDetailPanel({
   );
 }
 
+function getDocumentRelationLabel(value: string) {
+  return (
+    {
+      PRIMARY: "Ana evrak",
+      ATTACHMENT: "Ek evrak",
+      GENERATED: "Üretilen evrak",
+    }[value] ?? value
+  );
+}
+
 function getApprovalStateLabel(state: "tamamlandi" | "sirada" | "bekliyor") {
   if (state === "tamamlandi") return "Tamamlandı";
   if (state === "sirada") return "Sırada";
@@ -720,6 +832,7 @@ function CollapsiblePanel({
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = React.useState(defaultOpen);
+  const panelId = React.useId();
 
   return (
     <Card className="surface-1 border-border/70">
@@ -728,6 +841,8 @@ function CollapsiblePanel({
         <button
           type="button"
           onClick={() => setOpen((current) => !current)}
+          aria-expanded={open}
+          aria-controls={panelId}
           aria-label={open ? `${title} bölümünü daralt` : `${title} bölümünü genişlet`}
           className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-background/80 text-muted-foreground transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:bg-[hsl(var(--surface-hover))] hover:text-foreground"
         >
@@ -743,6 +858,7 @@ function CollapsiblePanel({
       <AnimatePresence initial={false}>
         {open ? (
           <motion.div
+            id={panelId}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
@@ -875,15 +991,15 @@ function getAssessmentStatusLabel(status: AssessmentStatus) {
 
 function getAssessmentStatusBadgeClass(status: AssessmentStatus) {
   if (status === AssessmentStatus.COMPLETED) {
-    return "border border-emerald-200 bg-emerald-50 text-emerald-700";
+    return "border border-emerald-300 bg-emerald-100 text-emerald-900 dark:border-emerald-700/30 dark:bg-emerald-700/20 dark:text-emerald-100";
   }
 
   if (status === AssessmentStatus.IN_PROGRESS) {
-    return "border border-amber-200 bg-amber-50 text-amber-700";
+    return "border border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-700/30 dark:bg-amber-700/20 dark:text-amber-100";
   }
 
   if (status === AssessmentStatus.CANCELLED) {
-    return "border border-rose-200 bg-rose-50 text-rose-700";
+    return "border border-rose-300 bg-rose-100 text-rose-900 dark:border-rose-700/30 dark:bg-rose-700/20 dark:text-rose-100";
   }
 
   return "border border-border bg-card text-foreground";

@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { getAuthSession } from "@/lib/auth-options";
 import { prisma } from "@/lib/prisma";
 import { ReportsDashboard } from "@/components/admin/reports-dashboard";
-import { getReportOptions, getScopedReportsData, parseReportFilters } from "@/lib/reporting";
+import { getReportOptions, getScopedReportsData, parseReportFilters, parseSelectedReportColumns } from "@/lib/reporting";
+import { parseReportPresentation } from "@/lib/report-presentation";
 import { canViewReports } from "@/lib/permissions";
 
 const reportSections = [
@@ -45,15 +46,19 @@ export default async function ReportsPage({
   const user = await requireReportsAccess();
   const params = (await searchParams) ?? {};
   const filters = parseReportFilters(params);
-  const hasReportParams = Object.keys(params).length > 0;
+  const hasReportRequest = readQueryFlag(params, "reportRequested");
   const selectedSections = parseSelectedSections(params);
-  const [options, reportData] = await Promise.all([
-    getReportOptions({ role: user.role, actorId: user.actorId, managedUnitId: user.managedUnit?.id ?? null }),
-    getScopedReportsData(filters, { role: user.role, actorId: user.actorId, managedUnitId: user.managedUnit?.id ?? null }),
-  ]);
+  const visibleColumns = parseSelectedReportColumns(params);
+  const autoPrint = readQueryFlag(params, "autoPrint");
+  const presentation = parseReportPresentation(params);
+  const options = await getReportOptions({ role: user.role, actorId: user.actorId, managedUnitId: user.managedUnit?.id ?? null });
+  const reportData = hasReportRequest
+    ? await getScopedReportsData(filters, { role: user.role, actorId: user.actorId, managedUnitId: user.managedUnit?.id ?? null })
+    : getEmptyReportData();
 
   return (
     <div className="report-page-shell">
+      <style>{`@media print { @page { size: A4 ${presentation.orientation}; margin: 10mm; } }`}</style>
       <ReportsDashboard
         metrics={reportData.metrics}
         statusDistribution={reportData.statusDistribution}
@@ -68,10 +73,33 @@ export default async function ReportsPage({
         exportHref={buildExportHref(filters)}
         excelExportHref={buildExcelExportHref(filters)}
         selectedSections={selectedSections}
-        showResultsOnly={hasReportParams}
+        showResultsOnly={hasReportRequest}
+        hasReportRequest={hasReportRequest}
+        visibleColumns={visibleColumns}
+        autoPrint={autoPrint}
+        presentation={presentation}
       />
     </div>
   );
+}
+
+function readQueryFlag(params: Record<string, string | string[] | undefined>, key: string) {
+  const value = params[key];
+  const normalized = Array.isArray(value) ? value[0] : value;
+  return normalized === "true";
+}
+
+function getEmptyReportData() {
+  return {
+    metrics: [],
+    statusDistribution: [],
+    priorityDistribution: [],
+    trend: [],
+    assigneePerformance: [],
+    unitLoad: [],
+    recentResolutions: [],
+    drilldown: [],
+  };
 }
 
 function parseSelectedSections(params: Record<string, string | string[] | undefined>): ReportSectionKey[] {

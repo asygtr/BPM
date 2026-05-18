@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useUiConfig } from "@/components/ui-config-provider";
+import { useAppShell } from "@/components/app-shell";
 
 type OperationTypeRow = {
   id: string;
@@ -200,6 +201,7 @@ function OperationTypeRow({
   const [deleteState, deleteAction] = useActionState<AdminActionState, FormData>(deleteOperationType, {
     status: "idle",
   });
+  const { requestConfirmation } = useAppShell();
 
   if (isEditing && canEdit) {
     return (
@@ -307,9 +309,14 @@ function OperationTypeRow({
                 type="submit"
                 className="font-medium text-red-600 hover:text-red-800"
                 onClick={(event) => {
-                  if (!confirm(`"${operationType.label}" işlem adımını silmek istiyor musunuz?`)) {
-                    event.preventDefault();
-                  }
+                  event.preventDefault();
+                  requestConfirmation({
+                    title: "İşlem adımı silinsin mi?",
+                    message: `"${operationType.label}" işlem adımı kalıcı olarak silinecek.`,
+                    confirmLabel: "İşlem adımını sil",
+                    variant: "destructive",
+                    onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
+                  });
                 }}
               >
                 Sil

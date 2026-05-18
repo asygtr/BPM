@@ -1,19 +1,20 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { AssessmentAnswerType, AssessmentStatus, TicketStatus } from "@prisma/client";
-import { CheckCircle, RotateCcw, XCircle } from "lucide-react";
+import { AssessmentAnswerType, AssessmentStatus, MaterialCategory, TicketStatus } from "@prisma/client";
+import { CheckCircle, XCircle } from "lucide-react";
 import {
   addTicketUpdateAction,
   addTicketUpdateFormAction,
+  addTicketMaterialAction,
   assignUnitQueueTicketFormAction,
   claimUnitQueueTicketAction,
   delegateTicketToUnitsAction,
+  deleteTicketMaterialAction,
   deleteTicketUpdateAction,
   approveTicketFormAction,
   rejectTicketFormAction,
   releaseUnitQueueTicketAction,
-  reopenTicketByRequesterFormAction,
   submitAssessmentAnswersAction,
   type TicketActionState,
   updateTicketUpdateAction,
@@ -25,6 +26,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useAppShell } from "@/components/app-shell";
 
 const initialActionState: TicketActionState = { status: "idle" };
 
@@ -59,6 +61,17 @@ type AssessmentView = {
   canSubmit?: boolean;
   configJson?: unknown;
   answers: AssessmentAnswerView[];
+};
+
+type TicketMaterialView = {
+  id: string;
+  name: string;
+  category: MaterialCategory;
+  quantity: string;
+  unit: string;
+  note?: string | null;
+  addedByName: string;
+  createdAt: string;
 };
 
 export function TicketApprovalForm({ ticketId }: { ticketId: string }) {
@@ -109,13 +122,17 @@ export function TicketOperationForm({
   ticketId,
   status,
   operationOptions,
+  materials = [],
+  canManageMaterials = false,
 }: {
   ticketId: string;
   status: TicketStatus;
   operationOptions: TicketOperationOption[];
+  materials?: TicketMaterialView[];
+  canManageMaterials?: boolean;
 }) {
   const canTakeInProgress =
-    status === "APPROVED" || status === "NEW" || status === "WAITING" || status === "CLOSED";
+    status === "APPROVED" || status === "NEW" || status === "WAITING";
   const canWait = status === "APPROVED" || status === "NEW" || status === "IN_PROGRESS";
   const canResolve = status === "IN_PROGRESS" || status === "WAITING";
   const canClose = status === "RESOLVED" || status === "WAITING" || status === "IN_PROGRESS";
@@ -135,23 +152,27 @@ export function TicketOperationForm({
             <input type="hidden" name="ticketId" value={ticketId} />
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
-                <p className="text-sm font-medium text-foreground">
-                  {status === "CLOSED" ? "Talebi yeniden aç" : "Talebi işleme al"}
-                </p>
+                <p className="text-sm font-medium text-foreground">Talebi işleme al</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {status === "CLOSED"
-                    ? "Kayıt tekrar aktif iş akışına dönsün."
-                    : "İşlem tipi ve güncellemeler için kaydı aktif çalışma alanına taşı."}
+                  İşlem tipi ve güncellemeler için kaydı aktif çalışma alanına taşı.
                 </p>
               </div>
-              <Button type="submit" name="nextStatus" value="IN_PROGRESS" variant={status === "CLOSED" ? "outline" : "default"}>
-                {status === "CLOSED" ? "Geri aç" : "İşleme al"}
+              <Button type="submit" name="nextStatus" value="IN_PROGRESS" variant="default">
+                İşleme al
               </Button>
             </div>
           </form>
         ) : null}
 
         {showWorklogTools ? <TicketWorklogComposer ticketId={ticketId} canWait={canWait} canResolve={canResolve} operationOptions={operationOptions} /> : null}
+
+        {showWorklogTools ? (
+          <TicketMaterialForm
+            ticketId={ticketId}
+            materials={materials}
+            canManageMaterials={canManageMaterials}
+          />
+        ) : null}
 
         {canClose ? (
           <form action={updateTicketStatusByItFormAction} className="flex justify-end">
@@ -565,6 +586,84 @@ function TicketWorklogComposer({
   );
 }
 
+function TicketMaterialForm({
+  ticketId,
+  materials,
+  canManageMaterials,
+}: {
+  ticketId: string;
+  materials: TicketMaterialView[];
+  canManageMaterials: boolean;
+}) {
+  const [state, action] = useActionState(addTicketMaterialAction, initialActionState);
+  const [deleteState, deleteAction] = useActionState(deleteTicketMaterialAction, initialActionState);
+  const materialState = deleteState.status !== "idle" ? deleteState : state;
+
+  return (
+    <div className="space-y-4 rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-5 shadow-[var(--shadow-xs)]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-foreground">Malzeme ve ekipman kullanımı</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            İş üzerinde kullanılan sarf ve ekipmanları satır bazında kaydedin.
+          </p>
+        </div>
+      </div>
+
+      {canManageMaterials ? (
+        <form action={action} className="grid gap-3 rounded-[var(--radius-lg)] border border-border/70 bg-card/70 p-4 lg:grid-cols-[minmax(0,1.2fr)_170px_140px_140px]">
+          <input type="hidden" name="ticketId" value={ticketId} />
+          <Input name="name" placeholder="Malzeme adı" />
+          <Select name="category" defaultValue={MaterialCategory.CONSUMABLE}>
+            <option value={MaterialCategory.CONSUMABLE}>Sarf</option>
+            <option value={MaterialCategory.EQUIPMENT}>Ekipman</option>
+          </Select>
+          <Input name="quantity" type="number" step="0.01" min="0.01" placeholder="Miktar" />
+          <Input name="unit" placeholder="Birim" />
+          <div className="lg:col-span-4">
+            <Textarea name="note" rows={3} placeholder="Opsiyonel açıklama" className="w-full" />
+          </div>
+          <div className="flex justify-end lg:col-span-4">
+            <Button type="submit" variant="outline">Malzeme ekle</Button>
+          </div>
+          <FormStateMessage state={materialState} />
+        </form>
+      ) : null}
+
+      {materials.length === 0 ? (
+        <div className="rounded-[var(--radius-lg)] border border-dashed border-border/70 bg-card/60 px-4 py-5 text-sm text-muted-foreground">
+          Henüz malzeme kaydı eklenmemiş.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {materials.map((material) => (
+            <div key={material.id} className="rounded-[var(--radius-lg)] border border-border/70 bg-card/75 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-foreground">{material.name}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {material.quantity} {material.unit} • {material.category === MaterialCategory.CONSUMABLE ? "Sarf" : "Ekipman"}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{material.addedByName} • {material.createdAt}</p>
+                  {material.note ? <p className="text-sm text-foreground">{material.note}</p> : null}
+                </div>
+                {canManageMaterials ? (
+                  <form action={deleteAction}>
+                    <input type="hidden" name="materialId" value={material.id} />
+                    <Button type="submit" variant="outline">Sil</Button>
+                  </form>
+                ) : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!canManageMaterials ? <FormStateMessage state={materialState} /> : null}
+    </div>
+  );
+}
+
 export function TicketUpdateForm({
   ticketId,
   defaultVisibility = "internal",
@@ -632,28 +731,6 @@ export function RequesterTicketActions({
         <CardTitle className="text-lg">İşlemler</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {canReopen ? (
-          <form action={reopenTicketByRequesterFormAction} className="interactive-panel space-y-3 rounded-[var(--radius-lg)] border border-border/70 bg-background/80 p-5">
-            <input type="hidden" name="ticketId" value={ticketId} />
-            <div>
-              <p className="text-sm font-medium text-foreground">Talebi yeniden aç</p>
-              <p className="mt-1 text-sm text-muted-foreground">Kapalı talebi tekrar işleme döndürür.</p>
-            </div>
-            <Textarea
-              name="actionNote"
-              rows={4}
-              placeholder="Örn: Sorun devam ediyor, tekrar kontrol edilmesi gerekiyor."
-              className="w-full"
-            />
-            <div className="flex justify-end">
-              <Button type="submit" variant="outline" className="gap-2">
-                <RotateCcw className="h-4 w-4" />
-                Geri aç
-              </Button>
-            </div>
-          </form>
-        ) : null}
-
         <TicketUpdateForm
           ticketId={ticketId}
           defaultVisibility="public"
@@ -727,6 +804,7 @@ export function TicketHistoryItem({
   const [draft, setDraft] = useState(update.body);
   const [updateState, updateAction] = useActionState(updateTicketUpdateAction, initialActionState);
   const [deleteState, deleteAction] = useActionState(deleteTicketUpdateAction, initialActionState);
+  const { requestConfirmation } = useAppShell();
 
   useEffect(() => {
     if (updateState.status === "success") {
@@ -784,9 +862,14 @@ export function TicketHistoryItem({
           <form
             action={deleteAction}
             onSubmit={(event) => {
-              if (!confirm("Bu güncellemeyi silmek istediğinize emin misiniz?")) {
-                event.preventDefault();
-              }
+              event.preventDefault();
+              requestConfirmation({
+                title: "Güncelleme silinsin mi?",
+                message: "Bu işlem geri alınamaz. Seçilen güncelleme kalıcı olarak silinecek.",
+                confirmLabel: "Güncellemeyi sil",
+                variant: "destructive",
+                onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget),
+              });
             }}
           >
             <input type="hidden" name="updateId" value={update.id} />

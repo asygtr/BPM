@@ -1,16 +1,22 @@
 import { redirect } from "next/navigation";
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { MotionPage, MotionSection } from "@/components/motion-system";
-import { ApprovalRole } from "@prisma/client";
-import { Badge } from "@/components/ui/badge";
+import { ApprovalRole, UserRole } from "@prisma/client";
 import { NewTicketForm } from "@/components/tickets/new-ticket-form";
 import { canCreateRequest } from "@/lib/permissions";
 import { getUiConfigView } from "@/lib/app-settings";
+import { PageShell, SectionCard } from "@/components/ui/page-shell";
+import { getRequestDocumentWorkspaceData } from "@/lib/request-document-workspace";
 
 export const dynamic = "force-dynamic";
 
-export default async function RequestPage() {
+export default async function RequestPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ category?: string; tab?: string; document?: string }>;
+}) {
   const currentUser = await getCurrentUser();
 
   if (!currentUser) {
@@ -21,32 +27,35 @@ export default async function RequestPage() {
     redirect("/");
   }
 
+  const resolvedSearchParams = await searchParams;
   const data = await getRequestPageData(currentUser.id);
+  const documentWorkspace = await getRequestDocumentWorkspaceData(currentUser.id);
 
   return (
-    <MotionPage className="space-y-6">
-      <MotionSection className="hero-panel p-5">
-        <div className="space-y-2">
-          <Badge className="w-fit border border-border bg-background text-muted-foreground">
-            Yeni kayıt
-          </Badge>
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl">Yeni kayıt oluştur</h1>
-          <p className="max-w-2xl text-sm leading-6 text-muted-foreground md:text-base">
-            Uygun kayıt grubunu seçin, gerekli bilgileri girin ve süreci başlatın.
-          </p>
-        </div>
-      </MotionSection>
-
-      <MotionSection className="surface-1 rounded-[var(--radius-xl)] border p-6">
-        <NewTicketForm
-          embedded
-          currentUser={data.currentUser}
-          issueGroups={data.issueGroups}
-          departments={data.departments}
-          requestCategories={data.requestCategories}
-          serviceAreas={data.serviceAreas}
-        />
-      </MotionSection>
+    <MotionPage>
+      <PageShell size="form">
+        <MotionSection>
+          <SectionCard className="p-4 md:p-6">
+            <NewTicketForm
+              embedded
+              currentUser={data.currentUser}
+              requesterOptions={data.requesterOptions}
+              issueGroups={data.issueGroups}
+              departments={data.departments}
+              requestCategories={data.requestCategories}
+              serviceAreas={data.serviceAreas}
+              initialRequestCategory={resolvedSearchParams?.category === "documents" ? "documents" : null}
+              initialDocumentTab={
+                resolvedSearchParams?.tab === "process" || resolvedSearchParams?.tab === "library"
+                  ? resolvedSearchParams.tab
+                  : "create"
+              }
+              initialDocumentId={resolvedSearchParams?.document ?? null}
+              documentWorkspace={documentWorkspace}
+            />
+          </SectionCard>
+        </MotionSection>
+      </PageShell>
     </MotionPage>
   );
 }
@@ -56,42 +65,7 @@ async function getRequestPageData(currentUserId: string) {
     where: { id: currentUserId },
   });
 
-  const [issueGroups, departments, uiConfig] = await Promise.all([
-    prisma.issueGroup.findMany({
-    include: {
-      templates: {
-        include: {
-          approvalSteps: {
-            orderBy: { sortOrder: "asc" },
-          },
-        },
-        orderBy: { sortOrder: "asc" },
-      },
-    },
-    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-    }),
-    prisma.unit.findMany({
-    include: {
-      manager: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-      members: {
-        where: { isActive: true },
-        select: {
-          id: true,
-          fullName: true,
-          role: true,
-        },
-        orderBy: { fullName: "asc" },
-      },
-    },
-    orderBy: { name: "asc" },
-    }),
-    getUiConfigView(),
-  ]);
+  const { issueGroups, departments, uiConfig } = await getCachedRequestCatalogData();
 
   return {
     currentUser: {
@@ -101,6 +75,7 @@ async function getRequestPageData(currentUserId: string) {
       windowsUsername: currentUser.windowsUsername,
       role: currentUser.role,
     },
+    requesterOptions: await getRequesterOptions(currentUser),
     issueGroups: issueGroups.map((group) => ({
       id: group.id,
       key: group.key,
@@ -135,3 +110,86 @@ async function getRequestPageData(currentUserId: string) {
     serviceAreas: uiConfig.serviceAreas.filter((item) => item.isActive),
   };
 }
+
+async function getRequesterOptions(currentUser: {
+  id: string;
+  role: UserRole;
+  unitId: string | null;
+}) {
+  const where =
+    currentUser.role === UserRole.DIRECTOR
+      ? { isActive: true }
+      : currentUser.role === UserRole.UNIT_MANAGER && currentUser.unitId
+        ? {
+            isActive: true,
+            OR: [{ id: currentUser.id }, { unitId: currentUser.unitId }],
+          }
+        : currentUser.role === UserRole.MANAGER
+          ? {
+              isActive: true,
+              OR: [{ id: currentUser.id }, { supervisorId: currentUser.id }],
+            }
+          : {
+              isActive: true,
+              id: currentUser.id,
+            };
+
+  const users = await prisma.user.findMany({
+    where,
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      windowsUsername: true,
+      role: true,
+    },
+    orderBy: [{ fullName: "asc" }],
+  });
+
+  return users;
+}
+
+const getCachedRequestCatalogData = unstable_cache(
+  async () => {
+    const [issueGroups, departments, uiConfig] = await Promise.all([
+      prisma.issueGroup.findMany({
+        include: {
+          templates: {
+            include: {
+              approvalSteps: {
+                orderBy: { sortOrder: "asc" },
+              },
+            },
+            orderBy: { sortOrder: "asc" },
+          },
+        },
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+      }),
+      prisma.unit.findMany({
+        include: {
+          manager: {
+            select: {
+              id: true,
+              fullName: true,
+            },
+          },
+          members: {
+            where: { isActive: true },
+            select: {
+              id: true,
+              fullName: true,
+              role: true,
+            },
+            orderBy: { fullName: "asc" },
+          },
+        },
+        orderBy: { name: "asc" },
+      }),
+      getUiConfigView(),
+    ]);
+
+    return { issueGroups, departments, uiConfig };
+  },
+  ["request-page-catalog-data"],
+  { revalidate: 60 }
+);

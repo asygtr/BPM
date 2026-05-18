@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, Search, UserRound, Ticket } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { useAppShell } from "@/components/app-shell";
 import { cn } from "@/lib/utils";
 import type { GlobalSearchResponse } from "@/lib/global-search";
 
@@ -15,12 +16,15 @@ const initialResults: GlobalSearchResponse = {
 
 export function GlobalSearch() {
   const router = useRouter();
+  const { requestNavigation } = useAppShell();
   const containerRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<GlobalSearchResponse>(initialResults);
   const deferredQuery = useDeferredValue(query);
+  const trimmedQuery = deferredQuery.trim();
+  const displayResults = trimmedQuery.length < 2 ? initialResults : results;
 
   useEffect(() => {
     function handlePointerDown(event: MouseEvent) {
@@ -45,20 +49,16 @@ export function GlobalSearch() {
   }, []);
 
   useEffect(() => {
-    const trimmed = deferredQuery.trim();
-
-    if (trimmed.length < 2) {
-      setResults(initialResults);
-      setLoading(false);
+    if (trimmedQuery.length < 2) {
       return;
     }
 
     const controller = new AbortController();
-    setLoading(true);
 
     const timeout = window.setTimeout(() => {
       startTransition(() => {
-        fetch(`/api/search/global?q=${encodeURIComponent(trimmed)}`, {
+        setLoading(true);
+        fetch(`/api/search/global?q=${encodeURIComponent(trimmedQuery)}`, {
           method: "GET",
           signal: controller.signal,
         })
@@ -87,20 +87,27 @@ export function GlobalSearch() {
       controller.abort();
       window.clearTimeout(timeout);
     };
-  }, [deferredQuery]);
+  }, [trimmedQuery]);
 
-  const totalCount = useMemo(() => results.users.length + results.tickets.length, [results]);
+  const totalCount = useMemo(
+    () => displayResults.users.length + displayResults.tickets.length,
+    [displayResults]
+  );
 
   return (
-    <div ref={containerRef} className="relative isolate z-[85] w-full max-w-none">
+    <div ref={containerRef} className="relative isolate z-[var(--z-search-shell)] w-full min-w-0">
       <form
         className="relative"
         onSubmit={(event) => {
           event.preventDefault();
           const trimmed = query.trim();
           if (!trimmed) return;
-          setOpen(false);
-          router.push(`/search?q=${encodeURIComponent(trimmed)}`);
+          requestNavigation({
+            onConfirm: () => {
+              setOpen(false);
+              router.push(`/search?q=${encodeURIComponent(trimmed)}`);
+            },
+          });
         }}
       >
         <Input
@@ -111,7 +118,7 @@ export function GlobalSearch() {
             setOpen(true);
           }}
           placeholder="Kişi, talep başlığı, açıklama, departman..."
-          className="pointer-events-auto h-10 w-full rounded-2xl border-border bg-[hsl(var(--surface-1))] pl-4 pr-14 shadow-[var(--shadow-sm)]"
+          className="pointer-events-auto w-full rounded-[var(--radius-lg)] border-border bg-[hsl(var(--surface-1))] pl-4 pr-16 shadow-[var(--shadow-sm)]"
           aria-label="Global arama"
         />
         {loading ? <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" /> : null}
@@ -119,7 +126,7 @@ export function GlobalSearch() {
           <button
             type="submit"
             aria-label="Ara"
-            className="group absolute right-1.5 top-1/2 flex h-9 min-w-9 -translate-y-1/2 items-center justify-start gap-0 overflow-hidden rounded-2xl bg-foreground px-2.5 py-0 text-background transition-[max-width,opacity,padding] duration-[var(--motion-base)] ease-[var(--ease-standard)] hover:opacity-90 focus-visible:opacity-90"
+            className="group absolute right-2 top-1/2 flex h-9 min-w-9 -translate-y-1/2 items-center justify-start gap-0 overflow-hidden rounded-[var(--radius-md)] bg-foreground px-2.5 py-0 text-background transition-[max-width,opacity,padding] duration-[var(--motion-base)] ease-[var(--ease-standard)] hover:opacity-90 focus-visible:opacity-90"
           >
             <Search className="h-4 w-4 shrink-0" />
             <span className="max-w-0 overflow-hidden whitespace-nowrap pl-0 text-xs font-medium opacity-0 transition-[max-width,opacity,padding] duration-[var(--motion-base)] ease-[var(--ease-standard)] group-hover:max-w-16 group-hover:pl-2 group-hover:opacity-100 group-focus-visible:max-w-16 group-focus-visible:pl-2 group-focus-visible:opacity-100">
@@ -130,7 +137,7 @@ export function GlobalSearch() {
       </form>
 
       {open ? (
-        <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-[90] overflow-hidden rounded-[var(--radius-xl)] border border-[hsl(var(--border-subtle))] bg-[hsl(var(--color-card))] shadow-[var(--shadow-lg)]">
+        <div className="absolute left-1/2 top-[calc(100%+0.5rem)] z-[var(--z-menu-backdrop)] w-[min(100vw-2rem,52rem)] -translate-x-1/2 overflow-hidden rounded-[var(--radius-xl)] border border-[hsl(var(--border-subtle))] bg-[hsl(var(--color-card))] shadow-[var(--shadow-lg)]">
           <div className="border-b border-border/70 bg-[hsl(var(--color-card))] px-4 py-3 text-xs text-muted-foreground">
             {query.trim().length < 2
               ? "Arama yapmak için en az 2 karakter giriniz. Sonuçlar erişim yetkilerinize göre listelenir."
@@ -142,24 +149,32 @@ export function GlobalSearch() {
           </div>
 
           <div className="max-h-[28rem] overflow-y-auto bg-[hsl(var(--color-card))] p-2">
-            {results.users.length > 0 ? (
+            {displayResults.users.length > 0 ? (
               <SearchSection title="Kişiler">
-                {results.users.map((user) => (
+                {displayResults.users.map((user) => (
                   <SearchItem
                     key={user.id}
                     href={user.href}
                     icon={<UserRound className="h-4 w-4" />}
                     title={user.fullName}
                     subtitle={[user.roleLabel, user.unitName ?? "Departman yok", user.email].join(" • ")}
-                    onSelect={() => setOpen(false)}
+                    onSelect={() => {
+                      requestNavigation({
+                        onConfirm: () => {
+                          setOpen(false);
+                          router.push(user.href ?? "/search");
+                        },
+                      });
+                      return false;
+                    }}
                   />
                 ))}
               </SearchSection>
             ) : null}
 
-            {results.tickets.length > 0 ? (
+            {displayResults.tickets.length > 0 ? (
               <SearchSection title="Talepler">
-                {results.tickets.map((ticket) => (
+                {displayResults.tickets.map((ticket) => (
                   <SearchItem
                     key={ticket.id}
                     href={ticket.href}
@@ -171,7 +186,15 @@ export function GlobalSearch() {
                       ticket.issueTemplateTitle ?? ticket.statusLabel,
                     ].join(" • ")}
                     meta={ticket.description?.trim() || ticket.ticketNo}
-                    onSelect={() => setOpen(false)}
+                    onSelect={() => {
+                      requestNavigation({
+                        onConfirm: () => {
+                          setOpen(false);
+                          router.push(ticket.href ?? "/search");
+                        },
+                      });
+                      return false;
+                    }}
                   />
                 ))}
               </SearchSection>
@@ -211,11 +234,11 @@ function SearchItem({
   title: string;
   subtitle: string;
   meta?: string;
-  onSelect: () => void;
+  onSelect: () => boolean;
 }) {
   const content = (
     <div className="flex items-start gap-3 rounded-[var(--radius-lg)] bg-[hsl(var(--color-card))] px-3 py-3 transition hover:bg-[hsl(var(--surface-hover))]">
-      <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-2xl border border-border/70 bg-[hsl(var(--color-card))] text-muted-foreground">
+      <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border border-border/70 bg-[hsl(var(--color-card))] text-muted-foreground">
         {icon}
       </div>
       <div className="min-w-0 flex-1">
@@ -231,7 +254,15 @@ function SearchItem({
   }
 
   return (
-    <Link href={href} onClick={onSelect} className="block">
+    <Link
+      href={href}
+      onClick={(event) => {
+        if (!onSelect()) {
+          event.preventDefault();
+        }
+      }}
+      className="block"
+    >
       {content}
     </Link>
   );

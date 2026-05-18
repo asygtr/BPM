@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAuthSession } from "@/lib/auth-options";
 import { prisma } from "@/lib/prisma";
-import { getScopedReportExportRows, parseReportFilters } from "@/lib/reporting";
+import { defaultReportColumnKeys, getScopedReportExportRows, parseReportFilters, parseSelectedReportColumns, reportColumnDefinitions, type ReportColumnKey, type ReportExportRow } from "@/lib/reporting";
+import { parseReportPresentation } from "@/lib/report-presentation";
 import { canViewReports } from "@/lib/permissions";
 
 export async function GET(request: Request) {
@@ -23,13 +24,15 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const filters = parseReportFilters(Object.fromEntries(searchParams.entries()));
+  const selectedColumns = parseSelectedReportColumns(searchParams);
+  const presentation = parseReportPresentation(searchParams);
   const rows = await getScopedReportExportRows(filters, {
     role: actor.role,
     actorId,
     managedUnitId: actor.managedUnit?.id ?? null,
   });
 
-  const headers = ["Talep No", "Başlık", "Talep Sahibi", "Atanan", "Birim", "Grup", "Sınıf", "Durum", "Öncelik", "Hedef", "Oluşturulma", "Çözülme"];
+  const headers = getExportHeaders(selectedColumns);
   const html = `<!doctype html>
 <html>
 <head>
@@ -41,6 +44,12 @@ export async function GET(request: Request) {
   </style>
 </head>
 <body>
+  ${presentation.title || presentation.description || presentation.audience ? `
+  <div style="margin-bottom:16px;font-family:Arial,sans-serif;">
+    ${presentation.title ? `<div style="font-size:20px;font-weight:700;color:#111827;">${escapeHtml(presentation.title)}</div>` : ""}
+    ${presentation.description ? `<div style="margin-top:6px;font-size:12px;color:#4b5563;">${escapeHtml(presentation.description)}</div>` : ""}
+    ${presentation.audience ? `<div style="margin-top:6px;font-size:12px;color:#374151;">Hedef: ${escapeHtml(presentation.audience)}</div>` : ""}
+  </div>` : ""}
   <table>
     <thead>
       <tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr>
@@ -49,18 +58,7 @@ export async function GET(request: Request) {
       ${rows
         .map(
           (row) => `<tr>
-            <td>${escapeHtml(row.ticketNo)}</td>
-            <td>${escapeHtml(row.title)}</td>
-            <td>${escapeHtml(row.requester)}</td>
-            <td>${escapeHtml(row.assignee)}</td>
-            <td>${escapeHtml(row.unit)}</td>
-            <td>${escapeHtml(row.issueGroup)}</td>
-            <td>${escapeHtml(row.requestClass)}</td>
-            <td>${escapeHtml(row.status)}</td>
-            <td>${escapeHtml(row.priority)}</td>
-            <td>${escapeHtml(row.serviceTargetStatus ?? "-")}</td>
-            <td>${escapeHtml(row.createdAt)}</td>
-            <td>${escapeHtml(row.resolvedAt)}</td>
+            ${selectedColumns.map((column) => `<td>${escapeHtml(getColumnValue(row, column))}</td>`).join("")}
           </tr>`
         )
         .join("")}
@@ -83,4 +81,13 @@ function escapeHtml(value: string) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function getExportHeaders(selectedColumns: ReportColumnKey[]) {
+  return (selectedColumns.length ? selectedColumns : defaultReportColumnKeys)
+    .map((key) => reportColumnDefinitions.find((column) => column.key === key)?.label ?? key);
+}
+
+function getColumnValue(row: ReportExportRow, column: ReportColumnKey) {
+  return row[column] ?? "-";
 }

@@ -52,6 +52,28 @@ type TicketServiceTargetView = {
   } | null;
 };
 
+type ServiceTargetSyncState = {
+  inFlight: Promise<void> | null;
+  lastCompletedAt: number;
+};
+
+const SERVICE_TARGET_SYNC_INTERVAL_MS = 30_000;
+
+const globalServiceTargetSyncState = globalThis as typeof globalThis & {
+  __iticketServiceTargetSyncState?: ServiceTargetSyncState;
+};
+
+function getServiceTargetSyncState() {
+  if (!globalServiceTargetSyncState.__iticketServiceTargetSyncState) {
+    globalServiceTargetSyncState.__iticketServiceTargetSyncState = {
+      inFlight: null,
+      lastCompletedAt: 0,
+    };
+  }
+
+  return globalServiceTargetSyncState.__iticketServiceTargetSyncState;
+}
+
 function addMinutes(base: Date, minutes: number) {
   return new Date(base.getTime() + minutes * 60 * 1000);
 }
@@ -411,111 +433,130 @@ export function getPrimaryServiceTargetSummary(
 }
 
 export async function syncServiceTargetAlerts(now = new Date()) {
-  const alertTargets = await prisma.ticketServiceTarget.findMany({
-    where: {
-      status: ServiceTargetStatus.RUNNING,
-      OR: [
-        {
-          warningAt: {
-            lte: now,
+  const syncState = getServiceTargetSyncState();
+
+  if (syncState.inFlight) {
+    return syncState.inFlight;
+  }
+
+  if (Date.now() - syncState.lastCompletedAt < SERVICE_TARGET_SYNC_INTERVAL_MS) {
+    return;
+  }
+
+  syncState.inFlight = (async () => {
+    const alertTargets = await prisma.ticketServiceTarget.findMany({
+      where: {
+        status: ServiceTargetStatus.RUNNING,
+        OR: [
+          {
+            warningAt: {
+              lte: now,
+            },
           },
-        },
-        {
-          dueAt: {
-            lt: now,
+          {
+            dueAt: {
+              lt: now,
+            },
           },
-        },
-      ],
-    },
-    include: {
-      ticket: {
-        select: {
-          id: true,
-          ticketNo: true,
-          title: true,
-          customIssueText: true,
-          requesterId: true,
-          assigneeId: true,
-          targetUnit: {
-            select: {
-              managerId: true,
+        ],
+      },
+      include: {
+        ticket: {
+          select: {
+            id: true,
+            ticketNo: true,
+            title: true,
+            customIssueText: true,
+            requesterId: true,
+            assigneeId: true,
+            targetUnit: {
+              select: {
+                managerId: true,
+              },
             },
           },
         },
       },
-    },
-    orderBy: { dueAt: "asc" },
-    take: 50,
-  });
-
-  for (const target of alertTargets) {
-    const kind: "warning" | "breach" = target.dueAt < now ? "breach" : "warning";
-    const eventKey = getAlertEventKey(target.metric, kind);
-    const existingEvent = await prisma.ticketEvent.findFirst({
-      where: {
-        aggregateType: "TicketServiceTarget",
-        aggregateId: target.id,
-        eventKey,
-      },
-      select: {
-        id: true,
-      },
+      orderBy: { dueAt: "asc" },
+      take: 50,
     });
 
-    if (existingEvent) {
-      continue;
-    }
-
-    await prisma.$transaction(async (tx) => {
-      if (kind === "breach") {
-        await tx.ticketServiceTarget.update({
-          where: { id: target.id },
-          data: {
-            status: ServiceTargetStatus.BREACHED,
-            breachedAt: now,
-          },
-        });
-      }
-
-      await tx.ticketEvent.create({
-        data: {
-          ticketId: target.ticketId,
-          type: kind === "breach" ? "SERVICE_TARGET_BREACHED" : "SERVICE_TARGET_WARNING",
-          eventKey,
+    for (const target of alertTargets) {
+      const kind: "warning" | "breach" = target.dueAt < now ? "breach" : "warning";
+      const eventKey = getAlertEventKey(target.metric, kind);
+      const existingEvent = await prisma.ticketEvent.findFirst({
+        where: {
           aggregateType: "TicketServiceTarget",
           aggregateId: target.id,
-          decisionKey: kind === "breach" ? "service_target_breached" : "service_target_warning",
-          note:
-            kind === "breach"
-              ? `${getMetricLabel(target.metric)} hedef süresi aşıldı.`
-              : `${getMetricLabel(target.metric)} hedef süresi yaklaşıyor.`,
-          visibility: TicketEventVisibility.INTERNAL,
-          isSystem: true,
+          eventKey,
+        },
+        select: {
+          id: true,
         },
       });
 
-      const recipients = new Set(
-        [target.ticket.assigneeId, target.ticket.requesterId, target.ticket.targetUnit?.managerId].filter(
-          (value): value is string => Boolean(value),
-        ),
-      );
+      if (existingEvent) {
+        continue;
+      }
 
-      await createUserNotifications(
-        tx,
-        Array.from(recipients).map((userId) => ({
-          userId,
-          ticketId: target.ticketId,
-          title:
-            kind === "breach"
-              ? `${target.ticket.ticketNo} hedef süresi aşıldı`
-              : `${target.ticket.ticketNo} hedef süresi yaklaşıyor`,
-          description:
-            kind === "breach"
-              ? `${getMetricLabel(target.metric)} hedefi zamanında tamamlanmadı.`
-              : `${getMetricLabel(target.metric)} hedefi için süre sınırına yaklaşılıyor.`,
-          href: `/incoming-tickets?ticket=${target.ticketId}`,
-        })),
-      );
-    });
+      await prisma.$transaction(async (tx) => {
+        if (kind === "breach") {
+          await tx.ticketServiceTarget.update({
+            where: { id: target.id },
+            data: {
+              status: ServiceTargetStatus.BREACHED,
+              breachedAt: now,
+            },
+          });
+        }
+
+        await tx.ticketEvent.create({
+          data: {
+            ticketId: target.ticketId,
+            type: kind === "breach" ? "SERVICE_TARGET_BREACHED" : "SERVICE_TARGET_WARNING",
+            eventKey,
+            aggregateType: "TicketServiceTarget",
+            aggregateId: target.id,
+            decisionKey: kind === "breach" ? "service_target_breached" : "service_target_warning",
+            note:
+              kind === "breach"
+                ? `${getMetricLabel(target.metric)} hedef süresi aşıldı.`
+                : `${getMetricLabel(target.metric)} hedef süresi yaklaşıyor.`,
+            visibility: TicketEventVisibility.INTERNAL,
+            isSystem: true,
+          },
+        });
+
+        const recipients = new Set(
+          [target.ticket.assigneeId, target.ticket.requesterId, target.ticket.targetUnit?.managerId].filter(
+            (value): value is string => Boolean(value),
+          ),
+        );
+
+        await createUserNotifications(
+          tx,
+          Array.from(recipients).map((userId) => ({
+            userId,
+            ticketId: target.ticketId,
+            title:
+              kind === "breach"
+                ? `${target.ticket.ticketNo} hedef süresi aşıldı`
+                : `${target.ticket.ticketNo} hedef süresi yaklaşıyor`,
+            description:
+              kind === "breach"
+                ? `${getMetricLabel(target.metric)} hedefi zamanında tamamlanmadı.`
+                : `${getMetricLabel(target.metric)} hedefi için süre sınırına yaklaşılıyor.`,
+            href: `/incoming-tickets?ticket=${target.ticketId}`,
+          })),
+        );
+      });
+    }
+  })();
+
+  try {
+    await syncState.inFlight;
+    syncState.lastCompletedAt = Date.now();
+  } finally {
+    syncState.inFlight = null;
   }
 }

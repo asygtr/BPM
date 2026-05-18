@@ -16,6 +16,7 @@ import {
 } from "@/app/actions/admin";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useUiConfig } from "@/components/ui-config-provider";
+import { useAppShell } from "@/components/app-shell";
 
 interface User {
   id: string;
@@ -404,6 +405,7 @@ function UserCard({
   const [passwordState, passwordAction] = useActionState<AdminActionState, FormData>(setUserPassword, { status: "idle" });
   const [deleteState, deleteAction] = useActionState<AdminActionState, FormData>(deleteUser, { status: "idle" });
   const [, activeAction] = useActionState<AdminActionState, FormData>(toggleUserActive, { status: "idle" });
+  const { requestConfirmation } = useAppShell();
   const transferableCount =
     user.requestedTicketCount +
     user.assignedTicketCount +
@@ -618,9 +620,14 @@ function UserCard({
                 <button
                   type="submit"
                   onClick={(event) => {
-                    if (!confirm(`${user.fullName} kullanıcısını kalıcı olarak silmek istiyor musunuz?`)) {
-                      event.preventDefault();
-                    }
+                    event.preventDefault();
+                    requestConfirmation({
+                      title: "Kullanıcı silinsin mi?",
+                      message: `${user.fullName} kullanıcısı kalıcı olarak silinecek. Bu işlem geri alınamaz.`,
+                      confirmLabel: "Kullanıcıyı sil",
+                      variant: "destructive",
+                      onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
+                    });
                   }}
                   className="inline-flex items-center gap-2 rounded-[var(--radius-md)] bg-rose-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-rose-700"
                 >

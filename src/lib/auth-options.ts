@@ -61,6 +61,10 @@ const providers: NextAuthOptions["providers"] = [
           email: user.email,
           role: user.role,
           windowsUsername: user.windowsUsername,
+          unitId: user.unitId,
+          unitName: null,
+          managedUnitId: null,
+          managedUnitName: null,
         };
       }
 
@@ -82,6 +86,26 @@ const providers: NextAuthOptions["providers"] = [
             },
           ],
         },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          role: true,
+          windowsUsername: true,
+          unitId: true,
+          managedUnit: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          unit: {
+            select: {
+              name: true,
+            },
+          },
+          passwordHash: true,
+        },
       });
 
       if (!user || !verifyPassword(submittedPassword, user.passwordHash)) {
@@ -94,6 +118,10 @@ const providers: NextAuthOptions["providers"] = [
         email: user.email,
         role: user.role,
         windowsUsername: user.windowsUsername,
+        unitId: user.unitId,
+        unitName: user.unit?.name ?? null,
+        managedUnitId: user.managedUnit?.id ?? null,
+        managedUnitName: user.managedUnit?.name ?? null,
       };
     },
   }),
@@ -114,6 +142,12 @@ export const authOptions: NextAuthOptions = {
         token.userId = user.id;
         token.role = user.role;
         token.windowsUsername = user.windowsUsername ?? null;
+        token.unitId = user.unitId ?? null;
+        token.unitName = user.unitName ?? null;
+        token.managedUnitId = user.managedUnitId ?? null;
+        token.managedUnitName = user.managedUnitName ?? null;
+        token.name = user.name ?? null;
+        token.email = user.email ?? null;
         return token;
       }
 
@@ -125,6 +159,14 @@ export const authOptions: NextAuthOptions = {
         session.user.role = token.role ?? UserRole.USER;
         session.user.windowsUsername =
           typeof token.windowsUsername === "string" ? token.windowsUsername : null;
+        session.user.unitId = typeof token.unitId === "string" ? token.unitId : null;
+        session.user.unitName = typeof token.unitName === "string" ? token.unitName : null;
+        session.user.managedUnitId =
+          typeof token.managedUnitId === "string" ? token.managedUnitId : null;
+        session.user.managedUnitName =
+          typeof token.managedUnitName === "string" ? token.managedUnitName : null;
+        session.user.name = typeof token.name === "string" ? token.name : session.user.name;
+        session.user.email = typeof token.email === "string" ? token.email : session.user.email;
       }
 
       return session;

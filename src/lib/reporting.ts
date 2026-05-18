@@ -1,6 +1,7 @@
-import { Prisma, RequestClass, ServiceTargetStatus, TicketPriority, TicketStatus, UserRole } from "@prisma/client";
+import { MaterialCategory, Prisma, RequestClass, ServiceTargetStatus, TicketPriority, TicketStatus, UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getReportScopeWhere, isUnitManagerRole } from "@/lib/permissions";
+import { defaultReportColumnKeys, parseSelectedReportColumns, reportColumnDefinitions, type ReportColumnKey } from "@/lib/report-columns";
 
 export type ReportFilterValues = {
   assigneeId: string;
@@ -10,7 +11,10 @@ export type ReportFilterValues = {
   priority: string;
   requestClass: string;
   issueGroupId: string;
+  materialName: string;
+  materialCategory: string;
   search: string;
+  hasMaterials: boolean;
   onlyOpen: boolean;
   onlyUrgent: boolean;
   reopenedOnly: boolean;
@@ -75,14 +79,36 @@ export type DrilldownRow = {
   requesterName: string;
   assigneeName: string;
   unitName: string;
+  issueGroupName: string;
   statusLabel: string;
   priorityLabel: string;
   requestClassLabel: string;
+  materialSummary: string;
+  consumableSummary: string;
   createdAt: string;
   resolvedAt: string;
   serviceTargetStatus?: string;
   href: string;
 };
+
+export type ReportExportRow = {
+  ticketNo: string;
+  title: string;
+  requester: string;
+  assignee: string;
+  unit: string;
+  issueGroup: string;
+  requestClass: string;
+  status: string;
+  priority: string;
+  materialSummary: string;
+  consumableSummary: string;
+  serviceTargetStatus: string;
+  createdAt: string;
+  resolvedAt: string;
+};
+
+export { defaultReportColumnKeys, parseSelectedReportColumns, reportColumnDefinitions, type ReportColumnKey };
 
 export type ReportsData = {
   metrics: ReportMetric[];
@@ -110,6 +136,7 @@ type ReportTicket = Prisma.TicketGetPayload<{
     issueTemplate: { select: { id: true; title: true; requestClass: true } };
     events: { select: { type: true; createdAt: true } };
     serviceTargets: { select: { status: true; dueAt: true } };
+    materials: { select: { name: true; category: true; quantity: true; unit: true } };
   };
 }>;
 
@@ -121,7 +148,10 @@ export const defaultReportFilters: ReportFilterValues = {
   priority: "",
   requestClass: "",
   issueGroupId: "",
+  materialName: "",
+  materialCategory: "",
   search: "",
+  hasMaterials: false,
   onlyOpen: false,
   onlyUrgent: false,
   reopenedOnly: false,
@@ -146,7 +176,10 @@ export function parseReportFilters(params: Record<string, string | string[] | un
     priority: read("priority"),
     requestClass: read("requestClass"),
     issueGroupId: read("issueGroupId"),
+    materialName: read("materialName"),
+    materialCategory: read("materialCategory"),
     search: read("search"),
+    hasMaterials: read("hasMaterials") === "true",
     onlyOpen: read("onlyOpen") === "true",
     onlyUrgent: read("onlyUrgent") === "true",
     reopenedOnly: read("reopenedOnly") === "true",
@@ -284,6 +317,7 @@ export async function getScopedReportsData(filters: ReportFilterValues, actor: R
       issueTemplate: { select: { id: true, title: true, requestClass: true } },
       events: { select: { type: true, createdAt: true } },
       serviceTargets: { select: { status: true, dueAt: true } },
+      materials: { select: { name: true, category: true, quantity: true, unit: true } },
     },
     orderBy: { createdAt: "desc" },
     take: 800,
@@ -309,12 +343,13 @@ export async function getScopedReportExportRows(filters: ReportFilterValues, act
       issueGroup: { select: { name: true } },
       issueTemplate: { select: { requestClass: true } },
       serviceTargets: { select: { status: true, dueAt: true } },
+      materials: { select: { name: true, category: true, quantity: true, unit: true } },
     },
     orderBy: { createdAt: "desc" },
     take: 2000,
   });
 
-  return tickets.map((ticket) => ({
+  return tickets.map((ticket): ReportExportRow => ({
     ticketNo: ticket.ticketNo,
     title: ticket.customIssueText || ticket.title,
     requester: ticket.requester.fullName,
@@ -324,9 +359,11 @@ export async function getScopedReportExportRows(filters: ReportFilterValues, act
     requestClass: requestClassLabel(ticket.issueTemplate?.requestClass ?? null),
     status: statusLabel(ticket.status),
     priority: priorityLabel(ticket.priority),
+    materialSummary: formatMaterialSummary(ticket.materials),
+    consumableSummary: formatMaterialSummary(ticket.materials.filter((material) => material.category === MaterialCategory.CONSUMABLE)),
     createdAt: formatDateTime(ticket.createdAt),
     resolvedAt: ticket.resolvedAt ? formatDateTime(ticket.resolvedAt) : "-",
-    serviceTargetStatus: summarizeServiceTargetStatus(ticket.serviceTargets),
+    serviceTargetStatus: summarizeServiceTargetStatus(ticket.serviceTargets) ?? "-",
   }));
 }
 
@@ -346,6 +383,23 @@ function buildReportWhere(filters: ReportFilterValues): Prisma.TicketWhereInput 
     };
   }
   if (filters.issueGroupId) where.issueGroupId = Number(filters.issueGroupId);
+  if (filters.hasMaterials) {
+    where.materials = {
+      some: {},
+    };
+  }
+  if (filters.materialName.trim() || (filters.materialCategory && isMaterialCategory(filters.materialCategory))) {
+    where.materials = {
+      some: {
+        ...(filters.materialName.trim()
+          ? { name: { contains: filters.materialName.trim(), mode: "insensitive" } }
+          : {}),
+        ...(filters.materialCategory && isMaterialCategory(filters.materialCategory)
+          ? { category: filters.materialCategory }
+          : {}),
+      },
+    };
+  }
   if (filters.onlyOpen) where.status = { notIn: [TicketStatus.CLOSED, TicketStatus.REJECTED] };
   if (filters.onlyUrgent) where.priority = TicketPriority.URGENT;
   if (filters.reopenedOnly) {
@@ -387,6 +441,9 @@ function buildReportsData(tickets: ReportTicket[]): ReportsData {
   const urgentTickets = tickets.filter((ticket) => ticket.priority === TicketPriority.URGENT);
   const resolvedTickets = tickets.filter((ticket) => ticket.resolvedAt);
   const reopenedTickets = tickets.filter((ticket) => ticket.events.some((event) => event.type === "TICKET_REOPENED"));
+  const ticketsWithMaterials = tickets.filter((ticket) => ticket.materials.length > 0);
+  const consumableEntries = tickets.flatMap((ticket) => ticket.materials.filter((material) => material.category === MaterialCategory.CONSUMABLE));
+  const equipmentEntries = tickets.flatMap((ticket) => ticket.materials.filter((material) => material.category === MaterialCategory.EQUIPMENT));
   const ticketsWithTargets = tickets.filter((ticket) => ticket.serviceTargets.length > 0);
   const targetCompliantTickets = ticketsWithTargets.filter((ticket) =>
     ticket.serviceTargets.every((target) => target.status === ServiceTargetStatus.MET || target.status === ServiceTargetStatus.CANCELLED),
@@ -438,12 +495,15 @@ function buildReportsData(tickets: ReportTicket[]): ReportsData {
     requesterName: ticket.requester.fullName,
     assigneeName: ticket.assignee?.fullName ?? "Atanmadı",
     unitName: ticket.targetUnit?.name ?? ticket.requester.unit?.name ?? "Atanmamış",
+    issueGroupName: ticket.issueGroup.name,
     statusLabel: statusLabel(ticket.status),
     priorityLabel: priorityLabel(ticket.priority),
     requestClassLabel: requestClassLabel(ticket.issueTemplate?.requestClass ?? null),
     createdAt: formatDateTime(ticket.createdAt),
     resolvedAt: ticket.resolvedAt ? formatDateTime(ticket.resolvedAt) : "-",
     serviceTargetStatus: summarizeServiceTargetStatus(ticket.serviceTargets),
+    materialSummary: formatMaterialSummary(ticket.materials),
+    consumableSummary: formatMaterialSummary(ticket.materials.filter((material) => material.category === MaterialCategory.CONSUMABLE)),
     href: `/incoming-tickets?ticket=${ticket.id}`,
   }));
 
@@ -452,6 +512,9 @@ function buildReportsData(tickets: ReportTicket[]): ReportsData {
       { label: "Toplam kayıt", value: String(totalTickets), hint: "Filtreye uyan tüm talepler" },
       { label: "Açık kayıt", value: String(openTickets.length), hint: "Kapanmamış iş yükü" },
       { label: "Acil kayıt", value: String(urgentTickets.length), hint: "Önceliği yüksek kayıtlar" },
+      { label: "Malzemeli kayıt", value: String(ticketsWithMaterials.length), hint: "Malzeme veya ekipman girilmiş talepler" },
+      { label: "Sarf satırı", value: String(consumableEntries.length), hint: "Kaydedilmiş sarf malzemesi satırları" },
+      { label: "Ekipman satırı", value: String(equipmentEntries.length), hint: "Kaydedilmiş ekipman kullanım satırları" },
       { label: "Yeniden açılan", value: String(reopenedTickets.length), hint: "Takip gerektiren kayıtlar" },
       { label: "Ort. çözüm süresi", value: `${avgResolutionHours} sa`, hint: "Çözülen kayıt ortalaması" },
       {
@@ -592,6 +655,16 @@ function buildDistribution(rows: { label: string; count: number }[], total: numb
     }));
 }
 
+function formatMaterialSummary(
+  materials: Array<{ name: string; quantity: Prisma.Decimal; unit: string }>
+) {
+  if (materials.length === 0) return "-";
+
+  return materials
+    .map((material) => `${material.name} (${material.quantity.toString()} ${material.unit})`)
+    .join(", ");
+}
+
 function buildDateRange(dateFrom: string, dateTo: string) {
   if (!dateFrom && !dateTo) return null;
 
@@ -670,6 +743,10 @@ function isTicketPriority(value: string): value is TicketPriority {
 
 function isRequestClass(value: string): value is RequestClass {
   return Object.values(RequestClass).includes(value as RequestClass);
+}
+
+function isMaterialCategory(value: string): value is MaterialCategory {
+  return Object.values(MaterialCategory).includes(value as MaterialCategory);
 }
 
 function isClosedLikeStatus(status: TicketStatus) {

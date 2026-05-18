@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Roboto } from "next/font/google";
 import "./globals.css";
-import { UserRole } from "@prisma/client";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AppShellProvider } from "@/components/app-shell";
@@ -37,9 +36,7 @@ export default async function RootLayout({
     });
   }
   const notifications = currentUser
-    ? await timeAsync("layout.header-notifications", () =>
-        getHeaderNotifications(currentUser.id, currentUser.role, currentUser.unitId)
-      )
+    ? await timeAsync("layout.header-notifications", () => getHeaderNotifications(currentUser.id))
     : [];
   const hasAdminAccess = currentUser
     ? await timeAsync("layout.admin-access-check", () => roleHasPermission(currentUser.role, "admin.access"))
@@ -72,10 +69,7 @@ export default async function RootLayout({
   );
 }
 
-async function getHeaderNotifications(userId: string, role: UserRole, unitId: string | null) {
-  void role;
-  void unitId;
-
+async function getHeaderNotifications(userId: string) {
   const notifications = await prisma.userNotification.findMany({
     where: {
       userId,

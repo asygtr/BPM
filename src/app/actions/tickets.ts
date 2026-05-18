@@ -1,9 +1,11 @@
 "use server";
 
-import { LeaveDuration, LeaveGateStatus, LeaveType, Prisma, RequestClass, TicketAssignmentMode, TicketBusinessStatus, TicketEventVisibility, TicketPriority, TicketRequestModel, TicketStatus, UserRole } from "@prisma/client";
+import { LeaveDuration, LeaveGateStatus, LeaveType, MaterialCategory, Prisma, RequestClass, TicketAssignmentMode, TicketBusinessStatus, TicketEventVisibility, TicketPriority, TicketRequestModel, TicketStatus, UserRole } from "@prisma/client";
+import Holidays from "date-holidays";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAuthSession } from "@/lib/auth-options";
+import { FILE_UPLOAD } from "@/lib/app-constants";
 import { requestClassLabels } from "@/lib/workflow";
 import { buildApprovalChain, resolveEffectiveApprovalChain } from "@/lib/approval-chain";
 import { canViewGateBoard } from "@/lib/permissions";
@@ -23,7 +25,7 @@ import { extractAssessmentAnswers, submitAssessmentAnswers } from "@/lib/workflo
 import { releaseDependentTasksForProcessStep } from "@/lib/workflow-runtime/dependency-service";
 import { activateWorkflowTransitions } from "@/lib/workflow-runtime/transition-service";
 import { createOperationalNotifications, getStatusLabel, notifyTicketParticipants, resolveOperationTypeLabel, revalidateTicketPages } from "@/lib/ticket-action-support";
-import { allocateTicketNo, allocateTicketNoFromTx, extractIntakeData, getAssignmentMode, getDefaultTicketPriority } from "@/lib/ticket-intake";
+import { allocateTicketNoFromTx, extractIntakeData, getAssignmentMode, getDefaultTicketPriority } from "@/lib/ticket-intake";
 import {
   cancelTicketServiceTargets,
   createTicketServiceTargets,
@@ -63,6 +65,79 @@ export type TicketActionState = {
   message?: string;
 };
 
+const TICKET_REOPEN_WINDOW_DAYS = 7;
+const MAX_TICKET_ATTACHMENTS = 5;
+const holidayCalendar = new Holidays("TR");
+const ticketMaterialSchema = z.object({
+  name: z.string().trim().min(2, "Malzeme adı zorunlu.").max(120, "Malzeme adı çok uzun."),
+  category: z.nativeEnum(MaterialCategory, { message: "Malzeme kategorisi seçin." }),
+  quantity: z.coerce.number().positive("Miktar sıfırdan büyük olmalı.").max(999999, "Miktar çok büyük."),
+  unit: z.string().trim().min(1, "Birim zorunlu.").max(32, "Birim çok uzun."),
+  note: z.string().trim().max(500, "Açıklama çok uzun.").optional().or(z.literal("")),
+});
+
+function canCreateTicketForOthers(role: UserRole) {
+  return role === UserRole.DIRECTOR || role === UserRole.UNIT_MANAGER || role === UserRole.MANAGER;
+}
+
+function getRequesterScopeWhere(actor: { id: string; role: UserRole; unitId?: string | null }) {
+  if (actor.role === UserRole.DIRECTOR) {
+    return { isActive: true };
+  }
+
+  if (actor.role === UserRole.UNIT_MANAGER && actor.unitId) {
+    return {
+      isActive: true,
+      OR: [{ id: actor.id }, { unitId: actor.unitId }],
+    };
+  }
+
+  if (actor.role === UserRole.MANAGER) {
+    return {
+      isActive: true,
+      OR: [{ id: actor.id }, { supervisorId: actor.id }],
+    };
+  }
+
+  return {
+    isActive: true,
+    id: actor.id,
+  };
+}
+
+function getActiveAttachmentUploads(formData: FormData) {
+  return formData
+    .getAll("attachments")
+    .filter((value): value is File => value instanceof File && value.size > 0);
+}
+
+function isWeekend(date: Date) {
+  const day = date.getUTCDay();
+  return day === 0 || day === 6;
+}
+
+function isOfficialHoliday(date: Date) {
+  return Boolean(holidayCalendar.isHoliday(date));
+}
+
+function enumerateDateRange(startDate: Date, endDate: Date) {
+  const dates: Date[] = [];
+  const cursor = new Date(startDate);
+
+  while (cursor <= endDate) {
+    dates.push(new Date(cursor));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  return dates;
+}
+
+function getReopenDeadline(closedAt: Date) {
+  const deadline = new Date(closedAt);
+  deadline.setDate(deadline.getDate() + TICKET_REOPEN_WINDOW_DAYS);
+  return deadline;
+}
+
 export async function createTicketAction(
   _prevState: TicketActionState,
   formData: FormData
@@ -77,8 +152,28 @@ export async function createTicketAction(
     };
   }
 
+  const actor = await prisma.user.findUnique({
+    where: { id: sessionUserId },
+    select: {
+      id: true,
+      fullName: true,
+      role: true,
+      unitId: true,
+      isActive: true,
+    },
+  });
+
+  if (!actor || !actor.isActive) {
+    return {
+      status: "error",
+      message: "Bu işlem için yetkiniz yok.",
+    };
+  }
+
+  const requestedRequesterId = (formData.get("requesterId") as string | null)?.trim() || sessionUserId;
+
   const payload = createTicketSchema.safeParse({
-    requesterId: sessionUserId,
+    requesterId: requestedRequesterId,
     targetUnitId: formData.get("targetUnitId"),
     targetAssigneeId: formData.get("targetAssigneeId"),
     issueGroupId: formData.get("issueGroupId"),
@@ -96,6 +191,29 @@ export async function createTicketAction(
     return {
       status: "error",
       message: payload.error.issues[0]?.message ?? "Form eksik veya hatalı.",
+    };
+  }
+
+  const canCreateForOthers = canCreateTicketForOthers(actor.role);
+  if (payload.data.requesterId !== actor.id && !canCreateForOthers) {
+    return {
+      status: "error",
+      message: "Başka kullanıcı adına talep açma yetkiniz yok.",
+    };
+  }
+
+  const scopedRequester = await prisma.user.findFirst({
+    where: {
+      id: payload.data.requesterId,
+      ...getRequesterScopeWhere(actor),
+    },
+    select: { id: true },
+  });
+
+  if (!scopedRequester) {
+    return {
+      status: "error",
+      message: "Seçilen kullanıcı adına talep açma yetkiniz yok.",
     };
   }
 
@@ -166,12 +284,29 @@ export async function createTicketAction(
     const requiresTargetUnit = template.requestClass === "REQUEST" || template.requestClass === "TASK";
     const isLeaveRequest = template.slug === "izin-talebi";
     const { intakeData, errorMessage: intakeError } = extractIntakeData(formData, template.intakeSchemaJson);
+    const attachmentUploads = getActiveAttachmentUploads(formData);
 
     if (intakeError) {
       return {
         status: "error",
         message: intakeError,
       };
+    }
+
+    if (attachmentUploads.length > MAX_TICKET_ATTACHMENTS) {
+      return {
+        status: "error",
+        message: `En fazla ${MAX_TICKET_ATTACHMENTS} dosya ekleyebilirsiniz.`,
+      };
+    }
+
+    for (const upload of attachmentUploads) {
+      if (upload.size > FILE_UPLOAD.MAX_PDF_SIZE) {
+        return {
+          status: "error",
+          message: `${upload.name} için dosya boyutu sınırı aşıldı.`,
+        };
+      }
     }
 
   let leaveRequestData:
@@ -210,7 +345,7 @@ export async function createTicketAction(
     }
 
     const dayCount = Math.floor((endDate.getTime() - startDate.getTime()) / 86400000) + 1;
-    const totalDays = payload.data.leaveDuration === LeaveDuration.HALF_DAY ? 0.5 : dayCount;
+    const businessDates = enumerateDateRange(startDate, endDate).filter((date) => !isWeekend(date) && !isOfficialHoliday(date));
 
     if (payload.data.leaveDuration === LeaveDuration.HALF_DAY && dayCount !== 1) {
       return {
@@ -218,6 +353,22 @@ export async function createTicketAction(
         message: "Yarım gün izin yalnızca tek gün için seçilebilir.",
       };
     }
+
+    if (payload.data.leaveDuration === LeaveDuration.HALF_DAY && businessDates.length !== 1) {
+      return {
+        status: "error",
+        message: "Yarım gün izin hafta sonu veya resmi tatil gününe açılamaz.",
+      };
+    }
+
+    if (payload.data.leaveDuration === LeaveDuration.FULL_DAY && businessDates.length === 0) {
+      return {
+        status: "error",
+        message: "Seçilen aralıkta izin hesabına dahil edilebilecek çalışma günü yok.",
+      };
+    }
+
+    const totalDays = payload.data.leaveDuration === LeaveDuration.HALF_DAY ? 0.5 : businessDates.length;
 
     leaveRequestData = {
       leaveType: payload.data.leaveType,
@@ -242,7 +393,6 @@ export async function createTicketAction(
     };
   }
 
-  const ticketNo = await allocateTicketNo();
   const title = requiresCustomIssue ? payload.data.customIssueText ?? template.title : template.title;
 
   const targetUnit = !isLeaveRequest && payload.data.targetUnitId
@@ -383,7 +533,7 @@ export async function createTicketAction(
       })
     : null;
 
-  const ticketNoForMessage = ticketNo;
+  let ticketNoForMessage = "";
   const leaveSummary = leaveRequestData
     ? [
         `İzin Türü: ${leaveRequestData.leaveType}`,
@@ -398,12 +548,14 @@ export async function createTicketAction(
 
   try {
     await prisma.$transaction(async (tx) => {
+      const ticketNo = await allocateTicketNoFromTx(tx);
+      ticketNoForMessage = ticketNo;
       const createdTicket = await tx.ticket.create({
       data: {
         ticketNo,
         title,
         requesterId: payload.data.requesterId,
-        originalRequesterId: payload.data.requesterId,
+        originalRequesterId: actor.id,
         assigneeId: finalAssigneeId,
         targetAssigneeId,
         targetUnitId: isLeaveRequest ? hrUnit?.id ?? null : payload.data.targetUnitId || null,
@@ -482,6 +634,21 @@ export async function createTicketAction(
         priority: payload.data.priority,
       });
 
+      if (attachmentUploads.length > 0) {
+        await tx.ticketAttachment.createMany({
+          data: await Promise.all(
+            attachmentUploads.map(async (upload) => ({
+              ticketId: createdTicket.id,
+              addedById: actor.id,
+              name: upload.name,
+              mimeType: upload.type || "application/octet-stream",
+              sizeBytes: upload.size,
+              fileBytes: Buffer.from(await upload.arrayBuffer()),
+            })),
+          ),
+        });
+      }
+
       await createUserNotifications(tx, [
         {
           userId: payload.data.requesterId,
@@ -489,8 +656,12 @@ export async function createTicketAction(
           title: `${ticketNo} oluşturuldu`,
           description:
             assignmentMode === TicketAssignmentMode.UNIT_QUEUE
-              ? "Talebiniz ilgili birimin iş listesine iletildi."
-              : "Talebiniz ilgili sorumluya iletildi.",
+              ? actor.id === payload.data.requesterId
+                ? "Talebiniz ilgili birimin iş listesine iletildi."
+                : `${actor.fullName} adınıza bir talep oluşturdu ve ilgili birimin iş listesine iletti.`
+              : actor.id === payload.data.requesterId
+                ? "Talebiniz ilgili sorumluya iletildi."
+                : `${actor.fullName} adınıza bir talep oluşturdu ve ilgili sorumluya iletti.`,
           href: `/tickets?ticket=${createdTicket.id}`,
         },
         {
@@ -560,6 +731,7 @@ export async function createTicketAction(
     }
   }
 
+  const createdForAnotherUser = actor.id !== payload.data.requesterId;
   let successMessage = `${ticketNoForMessage} numaralı talep oluşturuldu.`;
   
   if (requiresApproval) {
@@ -573,6 +745,10 @@ export async function createTicketAction(
         ? ` ${targetUnit.name} biriminin iş listesine yönlendirildi.`
         : ` Doğrudan ${targetUnit.name} birimine yönlendirildi.`
       : " Doğrudan ilgili ekibe yönlendirildi.";
+  }
+
+  if (createdForAnotherUser) {
+    successMessage += " Talep seçtiğiniz kullanıcı adına açıldı.";
   }
 
   return {
@@ -653,6 +829,20 @@ export async function addTicketUpdateAction(
   formData: FormData
 ): Promise<TicketActionState> {
   return addTicketUpdate(formData);
+}
+
+export async function addTicketMaterialAction(
+  _prevState: TicketActionState,
+  formData: FormData
+): Promise<TicketActionState> {
+  return addTicketMaterial(formData);
+}
+
+export async function deleteTicketMaterialAction(
+  _prevState: TicketActionState,
+  formData: FormData
+): Promise<TicketActionState> {
+  return deleteTicketMaterial(formData);
 }
 
 export async function submitAssessmentAnswersAction(
@@ -977,6 +1167,7 @@ async function claimUnitQueueTicket(formData: FormData): Promise<TicketActionSta
 
   const canClaim =
     ticket.assignmentMode === TicketAssignmentMode.UNIT_QUEUE &&
+    ticket.status !== TicketStatus.CLOSED &&
     !ticket.assigneeId &&
     (actor.role === UserRole.DIRECTOR ||
       actor.unitId === ticket.targetUnitId ||
@@ -1072,6 +1263,7 @@ async function releaseUnitQueueTicket(formData: FormData): Promise<TicketActionS
     select: {
       id: true,
       ticketNo: true,
+      status: true,
       assigneeId: true,
       assignmentMode: true,
       targetUnitId: true,
@@ -1090,6 +1282,10 @@ async function releaseUnitQueueTicket(formData: FormData): Promise<TicketActionS
       status: "error",
       message: `Bu kayıt için yeniden listeye bırakma işlemi ${TICKET_OWNERSHIP_COOLDOWN_MINUTES} dakika dolmadan yapılamaz. Tekrar deneyebileceğiniz saat: ${formatTicketActionTime(cooldownState.expiresAt)}.`,
     };
+  }
+
+  if (ticket.status === TicketStatus.CLOSED) {
+    return { status: "error", message: "Kapalı kayıt önce yeniden açılmadan listeye geri bırakılamaz." };
   }
 
   if (ticket.assignmentMode !== TicketAssignmentMode.UNIT_QUEUE || ticket.assigneeId !== actor.id) {
@@ -1194,6 +1390,7 @@ async function assignUnitQueueTicket(formData: FormData): Promise<TicketActionSt
 
   const canAssign =
     ticket.assignmentMode === TicketAssignmentMode.UNIT_QUEUE &&
+    ticket.status !== TicketStatus.CLOSED &&
     (ticket.targetUnit?.managerId === actorId || actor.role === UserRole.DIRECTOR);
 
   if (!canAssign) {
@@ -1725,7 +1922,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (!ticketId || submittedUnitIds.length === 0) {
     return {
       status: "error",
-      message: "Talep ve en az bir birim secmelisiniz.",
+      message: "Talep ve en az bir birim seçmelisiniz.",
     };
   }
 
@@ -1762,7 +1959,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (!actorId) {
     return {
       status: "error",
-      message: "Oturum bulunamadi.",
+      message: "Oturum bulunamadı.",
     };
   }
 
@@ -1803,7 +2000,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (!ticket) {
     return {
       status: "error",
-      message: "Talep bulunamadi.",
+      message: "Talep bulunamadı.",
     };
   }
 
@@ -1818,7 +2015,7 @@ async function delegateTicketToUnits(formData: FormData): Promise<TicketActionSt
   if (ticket.parentTicketId) {
     return {
       status: "error",
-      message: "Alt talepler tekrar bolunemez.",
+      message: "Alt talepler tekrar bölünemez.",
     };
   }
 
@@ -1992,6 +2189,16 @@ async function reopenTicketByRequester(formData: FormData): Promise<TicketAction
           defaultAssigneeId: true,
         },
       },
+      events: {
+        where: {
+          toStatus: TicketStatus.CLOSED,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: {
+          createdAt: true,
+        },
+      },
     },
   });
 
@@ -2013,6 +2220,24 @@ async function reopenTicketByRequester(formData: FormData): Promise<TicketAction
     return {
       status: "error",
       message: "Sadece kapanmış talep geri açılabilir.",
+    };
+  }
+
+  const latestClosedAt = ticket.events[0]?.createdAt ?? ticket.updatedAt;
+  const reopenDeadline = getReopenDeadline(latestClosedAt);
+  if (new Date() > reopenDeadline) {
+    const deadlineLabel = new Intl.DateTimeFormat("tr-TR", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "Europe/Istanbul",
+    }).format(reopenDeadline);
+
+    return {
+      status: "error",
+      message: `Talep kapanıştan sonraki ${TICKET_REOPEN_WINDOW_DAYS} gün içinde yeniden açılabilir. Son süre: ${deadlineLabel}.`,
     };
   }
 
@@ -2275,30 +2500,30 @@ async function addTicketUpdate(formData: FormData): Promise<TicketActionState> {
       ? false
       : requestedVisibility === "internal";
 
-  await prisma.ticket.update({
-    where: { id: ticketId },
-    data: {
-      comments: {
-        create: {
-          authorId: actorId,
-          body: operationNote,
-          isInternal,
-        },
-      },
-      events: {
-        create: {
-          actorId,
-          type: "TICKET_NOTE_ADDED",
-          fromStatus: ticket.status,
-          toStatus: ticket.status,
-          note: operationNote,
-          visibility: isInternal ? TicketEventVisibility.INTERNAL : TicketEventVisibility.PUBLIC,
-        },
-      },
-    },
-  });
-
   await prisma.$transaction(async (tx) => {
+    await tx.ticket.update({
+      where: { id: ticketId },
+      data: {
+        comments: {
+          create: {
+            authorId: actorId,
+            body: operationNote,
+            isInternal,
+          },
+        },
+        events: {
+          create: {
+            actorId,
+            type: "TICKET_NOTE_ADDED",
+            fromStatus: ticket.status,
+            toStatus: ticket.status,
+            note: operationNote,
+            visibility: isInternal ? TicketEventVisibility.INTERNAL : TicketEventVisibility.PUBLIC,
+          },
+        },
+      },
+    });
+
     await createOperationalNotifications(tx, {
       ticketId,
       ticketNo: ticket.ticketNo,
@@ -2333,6 +2558,213 @@ async function addTicketUpdate(formData: FormData): Promise<TicketActionState> {
   return {
     status: "success",
     message: "Güncelleme kaydedildi.",
+  };
+}
+
+async function addTicketMaterial(formData: FormData): Promise<TicketActionState> {
+  const ticketId = (formData.get("ticketId") as string | null)?.trim() ?? "";
+  const parsed = ticketMaterialSchema.safeParse({
+    name: formData.get("name"),
+    category: formData.get("category"),
+    quantity: formData.get("quantity"),
+    unit: formData.get("unit"),
+    note: formData.get("note") || "",
+  });
+
+  if (!ticketId || !parsed.success) {
+    return {
+      status: "error",
+      message: parsed.success ? "Talep bilgisi eksik." : parsed.error.issues[0]?.message ?? "Malzeme bilgileri hatalı.",
+    };
+  }
+
+  const session = await getAuthSession();
+  const actorId = session?.user?.id;
+
+  if (!actorId) {
+    return { status: "error", message: "Oturum bulunamadı." };
+  }
+
+  const [actor, ticket] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: actorId },
+      select: { id: true, fullName: true, role: true, isActive: true },
+    }),
+    prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: {
+        id: true,
+        ticketNo: true,
+        status: true,
+        assigneeId: true,
+        requesterId: true,
+        requester: { select: { fullName: true } },
+        targetUnit: { select: { managerId: true } },
+      },
+    }),
+  ]);
+
+  if (!actor || !actor.isActive) {
+    return { status: "error", message: "Bu işlem için yetkiniz yok." };
+  }
+
+  if (!ticket) {
+    return { status: "error", message: "Talep bulunamadı." };
+  }
+
+  const canManageMaterials = actor.role === UserRole.DIRECTOR || ticket.assigneeId === actor.id;
+  if (!canManageMaterials) {
+    return { status: "error", message: "Bu talep için malzeme kaydı ekleme yetkiniz yok." };
+  }
+
+  if (ticket.status !== TicketStatus.IN_PROGRESS && ticket.status !== TicketStatus.WAITING) {
+    return { status: "error", message: "Malzeme kaydı yalnızca işlemde veya beklemede olan taleplere eklenebilir." };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.ticketMaterial.create({
+      data: {
+        ticketId,
+        addedById: actor.id,
+        name: parsed.data.name,
+        category: parsed.data.category,
+        quantity: new Prisma.Decimal(parsed.data.quantity),
+        unit: parsed.data.unit,
+        note: parsed.data.note || null,
+      },
+    });
+
+    await tx.ticketEvent.create({
+      data: {
+        ticketId,
+        actorId: actor.id,
+        type: "TICKET_NOTE_ADDED",
+        eventKey: "material.added",
+        decisionKey: "material_added",
+        fromStatus: ticket.status,
+        toStatus: ticket.status,
+        note: `${parsed.data.name} malzeme kaydı eklendi.`,
+        visibility: TicketEventVisibility.INTERNAL,
+      },
+    });
+
+    await createOperationalNotifications(tx, {
+      ticketId,
+      ticketNo: ticket.ticketNo,
+      requesterId: ticket.requesterId,
+      requesterName: ticket.requester.fullName,
+      managerId: ticket.targetUnit?.managerId ?? null,
+      actingUserName: actor.fullName ?? "Sistem",
+      assigneeId: ticket.assigneeId,
+      actionLabel: "malzeme ekledi",
+      requesterTitle: `${ticket.ticketNo} işlem notu güncellendi`,
+      requesterDescription: "Talebiniz üzerinde kullanılan malzeme bilgisi güncellendi.",
+      managerTitle: `${ticket.ticketNo} malzeme kaydı eklendi`,
+      managerDescription: `${ticket.ticketNo} numaralı kayda ${actor.fullName} malzeme girişi yaptı.`,
+      assigneeTitle: `${ticket.ticketNo} malzeme kaydı eklendi`,
+      assigneeDescription: `${ticket.ticketNo} numaralı kayda yeni malzeme eklendi.`,
+    });
+  });
+
+  revalidateTicketPages();
+
+  return {
+    status: "success",
+    message: "Malzeme kaydı eklendi.",
+  };
+}
+
+async function deleteTicketMaterial(formData: FormData): Promise<TicketActionState> {
+  const materialId = (formData.get("materialId") as string | null)?.trim() ?? "";
+
+  if (!materialId) {
+    return { status: "error", message: "Silinecek malzeme bulunamadı." };
+  }
+
+  const session = await getAuthSession();
+  const actorId = session?.user?.id;
+
+  if (!actorId) {
+    return { status: "error", message: "Oturum bulunamadı." };
+  }
+
+  const actor = await prisma.user.findUnique({
+    where: { id: actorId },
+    select: { id: true, fullName: true, role: true, isActive: true },
+  });
+
+  if (!actor || !actor.isActive) {
+    return { status: "error", message: "Bu işlem için yetkiniz yok." };
+  }
+
+  const material = await prisma.ticketMaterial.findUnique({
+    where: { id: materialId },
+    include: {
+      ticket: {
+        select: {
+          id: true,
+          ticketNo: true,
+          status: true,
+          assigneeId: true,
+          requesterId: true,
+          requester: { select: { fullName: true } },
+          targetUnit: { select: { managerId: true } },
+        },
+      },
+    },
+  });
+
+  if (!material) {
+    return { status: "error", message: "Malzeme kaydı bulunamadı." };
+  }
+
+  const canManageMaterials = actor.role === UserRole.DIRECTOR || material.ticket.assigneeId === actor.id;
+  if (!canManageMaterials) {
+    return { status: "error", message: "Bu malzeme kaydını silme yetkiniz yok." };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.ticketMaterial.delete({
+      where: { id: materialId },
+    });
+
+    await tx.ticketEvent.create({
+      data: {
+        ticketId: material.ticket.id,
+        actorId: actor.id,
+        type: "TICKET_NOTE_ADDED",
+        eventKey: "material.deleted",
+        decisionKey: "material_deleted",
+        fromStatus: material.ticket.status,
+        toStatus: material.ticket.status,
+        note: `${material.name} malzeme kaydı silindi.`,
+        visibility: TicketEventVisibility.INTERNAL,
+      },
+    });
+
+    await createOperationalNotifications(tx, {
+      ticketId: material.ticket.id,
+      ticketNo: material.ticket.ticketNo,
+      requesterId: material.ticket.requesterId,
+      requesterName: material.ticket.requester.fullName,
+      managerId: material.ticket.targetUnit?.managerId ?? null,
+      actingUserName: actor.fullName ?? "Sistem",
+      assigneeId: material.ticket.assigneeId,
+      actionLabel: "malzeme sildi",
+      requesterTitle: `${material.ticket.ticketNo} işlem notu güncellendi`,
+      requesterDescription: "Talebiniz üzerindeki malzeme kaydı güncellendi.",
+      managerTitle: `${material.ticket.ticketNo} malzeme kaydı silindi`,
+      managerDescription: `${material.ticket.ticketNo} numaralı kayıttan ${actor.fullName} malzeme kaydı kaldırdı.`,
+      assigneeTitle: `${material.ticket.ticketNo} malzeme kaydı silindi`,
+      assigneeDescription: `${material.ticket.ticketNo} numaralı kayıttan bir malzeme kaydı kaldırıldı.`,
+    });
+  });
+
+  revalidateTicketPages();
+
+  return {
+    status: "success",
+    message: "Malzeme kaydı silindi.",
   };
 }
 

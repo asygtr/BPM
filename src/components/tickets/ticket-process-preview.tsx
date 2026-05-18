@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { motion } from "framer-motion";
 import { TicketBusinessStatus, TicketStatus } from "@prisma/client";
 import { Check, Clock3, Dot } from "lucide-react";
@@ -19,6 +20,7 @@ type TicketProcessPreviewProps = {
     currentLabel: string;
     steps: ApprovalFlowStep[];
   } | null;
+  statusAction?: ReactNode;
 };
 
 type PreviewStep = {
@@ -33,6 +35,7 @@ export function TicketProcessPreview({
   businessStatus,
   compact = false,
   approvalFlow,
+  statusAction,
 }: TicketProcessPreviewProps) {
   const { labels } = useUiConfig();
   const steps = buildPreviewSteps(status, businessStatus, approvalFlow);
@@ -133,6 +136,11 @@ export function TicketProcessPreview({
             {getPreviewSummary(status, businessStatus, activeStep.title)}
           </p>
         </div>
+        {statusAction ? (
+          <div className="mt-4 flex justify-end">
+            {statusAction}
+          </div>
+        ) : null}
       </div>
     </motion.div>
   );
@@ -325,11 +333,12 @@ function getPreviewSummary(status: TicketStatus, businessStatus: TicketBusinessS
   return `Talep şu anda "${activeStepTitle}" aşamasında ilerliyor.`;
 }
 
-function MiniStat({ label, value }: { label: string; value: string }) {
+function MiniStat({ label, value, action }: { label: string; value: string; action?: ReactNode }) {
   return (
     <div className="rounded-xl border border-border/60 bg-background/80 px-3 py-3">
       <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{label}</p>
       <p className="mt-1 text-sm font-medium text-foreground">{value}</p>
+      {action ? <div className="mt-3 flex justify-center">{action}</div> : null}
     </div>
   );
 }

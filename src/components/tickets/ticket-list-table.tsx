@@ -2,11 +2,14 @@
 
 import * as React from "react";
 import { TicketBusinessStatus, TicketPriority, TicketStatus } from "@prisma/client";
-import { ArrowLeft, Clock3 } from "lucide-react";
+import { ArrowLeft, Clock3, RotateCcw } from "lucide-react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { Select } from "@/components/ui/select";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import {
   TicketPriorityBadge,
   TicketStatusBadge,
@@ -14,6 +17,9 @@ import {
 import { RequesterTicketActions, TicketHistoryItem } from "@/components/tickets/ticket-forms";
 import { TicketProcessPreview } from "@/components/tickets/ticket-process-preview";
 import { formatTimelineDate, getTicketEventSummary, getTicketEventTitle, type TicketTimelineEventInput } from "@/lib/ticket-timeline";
+import { reopenTicketByRequesterFormAction } from "@/app/actions/tickets";
+
+type OutgoingTicketFilterValue = "ALL" | "NEW" | "ON_APPROVAL" | "IN_PROGRESS" | "WAITING" | "RESOLVED" | "CLOSED" | "REJECTED";
 
 export type TicketListRow = {
   id: string;
@@ -47,6 +53,25 @@ export type TicketListRow = {
     label: string;
     value: string;
   }>;
+  relatedDocument?: {
+    id: string;
+    documentNo: string;
+    title: string;
+    templateLabel: string;
+  } | null;
+  relatedDocuments?: Array<{
+    id: string;
+    documentNo: string;
+    title: string;
+    templateLabel: string;
+    relationType?: string | null;
+  }>;
+  attachments?: Array<{
+    id: string;
+    name: string;
+    sizeLabel: string;
+    createdAt: string;
+  }>;
   approvalFlow?: {
     currentLabel: string;
     steps: {
@@ -78,6 +103,45 @@ function formatTicketDate(date: Date) {
   }).format(date);
 }
 
+function OutgoingTicketFilter({ value }: { value: OutgoingTicketFilterValue }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  return (
+    <div className="flex items-center gap-3">
+      <label htmlFor="outgoing-ticket-filter" className="text-sm font-medium text-foreground">
+        Durum filtresi
+      </label>
+      <Select
+        id="outgoing-ticket-filter"
+        value={value}
+        onChange={(event) => {
+          const params = new URLSearchParams(searchParams.toString());
+          params.delete("ticket");
+          if (event.target.value === "ALL") {
+            params.delete("filter");
+          } else {
+            params.set("filter", event.target.value);
+          }
+          const query = params.toString();
+          router.push(query ? `${pathname}?${query}` : pathname);
+        }}
+        className="min-w-[200px]"
+      >
+        <option value="ALL">Tüm kayıtlar</option>
+        <option value="NEW">Yeni</option>
+        <option value="ON_APPROVAL">Onay bekliyor</option>
+        <option value="IN_PROGRESS">İşlemde</option>
+        <option value="WAITING">Beklemede</option>
+        <option value="RESOLVED">Tamamlandı</option>
+        <option value="CLOSED">Kapalı</option>
+        <option value="REJECTED">Reddedildi</option>
+      </Select>
+    </div>
+  );
+}
+
 export function TicketListTable({
   title,
   rows,
@@ -86,6 +150,7 @@ export function TicketListTable({
   basePath,
   selectedTicketId,
   variant = "outgoing",
+  filterValue,
 }: {
   title: string;
   rows: TicketListRow[];
@@ -94,19 +159,23 @@ export function TicketListTable({
   basePath: string;
   selectedTicketId?: string | null;
   variant?: "incoming" | "outgoing";
+  filterValue?: OutgoingTicketFilterValue;
 }) {
+  const activeFilter = filterValue ?? "ALL";
+  const filteredRows = activeFilter === "ALL" ? rows : rows.filter((row) => row.status === activeFilter);
+
   const groupedRows = [
-    { label: "Yeni", rows: rows.filter((row) => row.status === "NEW" || row.status === "ON_APPROVAL") },
-    { label: "İşlemde", rows: rows.filter((row) => row.status === "APPROVED" || row.status === "IN_PROGRESS") },
-    { label: "Bekleyen", rows: rows.filter((row) => row.status === "WAITING" || row.status === "RESOLVED") },
-    { label: "Kapanan", rows: rows.filter((row) => row.status === "REJECTED" || row.status === "CLOSED") },
+    { label: "Yeni", rows: filteredRows.filter((row) => row.status === "NEW" || row.status === "ON_APPROVAL") },
+    { label: "İşlemde", rows: filteredRows.filter((row) => row.status === "APPROVED" || row.status === "IN_PROGRESS") },
+    { label: "Bekleyen", rows: filteredRows.filter((row) => row.status === "WAITING" || row.status === "RESOLVED") },
+    { label: "Kapanan", rows: filteredRows.filter((row) => row.status === "REJECTED" || row.status === "CLOSED") },
   ].filter((group) => group.rows.length > 0);
 
   if (rows.length === 0) {
     return (
       <Card className="border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
         <CardHeader className="pb-3">
-          <CardTitle>{title}</CardTitle>
+          <CardTitle className="text-2xl">{title}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="rounded-3xl border border-dashed border-border px-5 py-10 text-center text-muted-foreground">
@@ -123,7 +192,10 @@ export function TicketListTable({
         <Badge className="w-fit border-[hsl(var(--color-accent)/0.4)] bg-[hsl(var(--color-accent)/0.25)] text-foreground/80">
           {variant === "outgoing" ? "Takip alanı" : "Çalışma alanı"}
         </Badge>
-        <CardTitle>{title}</CardTitle>
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <CardTitle className="text-2xl">{title}</CardTitle>
+          <OutgoingTicketFilter value={activeFilter} />
+        </div>
       </CardHeader>
       <CardContent>
         <TicketRequesterWorkspace
@@ -195,10 +267,71 @@ function TicketRequesterWorkspace({
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Talep detayı</p>
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">{selectedRow.description?.trim() || "Bu talep için açıklama girilmemiş."}</p>
                 </div>
+
+                {(selectedRow.relatedDocuments?.length || selectedRow.relatedDocument) ? (
+                  <div className="rounded-2xl border border-border/70 bg-card/80 px-4 py-4 shadow-[var(--shadow-xs)]">
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Bağlı evraklar</p>
+                    <div className="mt-3 space-y-3">
+                      {(selectedRow.relatedDocuments?.length ? selectedRow.relatedDocuments : selectedRow.relatedDocument ? [selectedRow.relatedDocument] : []).map((document) => {
+                        const relationType = "relationType" in document && typeof document.relationType === "string" ? document.relationType : null;
+
+                        return (
+                          <div key={document.id} className="rounded-xl border border-border/60 bg-background/80 px-3 py-3">
+                            <p className="text-sm font-medium text-foreground">{document.documentNo} - {document.title}</p>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                              {document.templateLabel}
+                              {relationType ? ` • ${getDocumentRelationLabel(relationType)}` : ""}
+                            </p>
+                            <div className="mt-3">
+                              <Link href={`/documents/${document.id}`} target="_blank">
+                                <Button type="button" variant="outline" size="sm">Belgeyi görüntüle</Button>
+                              </Link>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                {selectedRow.attachments?.length ? (
+                  <div className="rounded-2xl border border-border/70 bg-card/80 px-4 py-4 shadow-[var(--shadow-xs)]">
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Dosya ekleri</p>
+                    <div className="mt-3 space-y-3">
+                      {selectedRow.attachments.map((attachment) => (
+                        <div key={attachment.id} className="rounded-xl border border-border/60 bg-background/80 px-3 py-3">
+                          <p className="text-sm font-medium text-foreground">{attachment.name}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">{attachment.sizeLabel} • {attachment.createdAt}</p>
+                          <div className="mt-3">
+                            <Link href={`/api/ticket-attachments/${attachment.id}`} target="_blank">
+                              <Button type="button" variant="outline" size="sm">Dosyayı indir</Button>
+                            </Link>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
 
               <div>
-                <TicketProcessPreview status={selectedRow.status} businessStatus={selectedRow.businessStatus} approvalFlow={selectedRow.approvalFlow} compact />
+                <TicketProcessPreview
+                  status={selectedRow.status}
+                  businessStatus={selectedRow.businessStatus}
+                  approvalFlow={selectedRow.approvalFlow}
+                  compact
+                  statusAction={
+                    selectedRow.canReopen ? (
+                      <form action={reopenTicketByRequesterFormAction}>
+                        <input type="hidden" name="ticketId" value={selectedRow.id} />
+                        <Button type="submit" variant="outline" size="sm" className="gap-2">
+                          <RotateCcw className="h-4 w-4" />
+                          Talebi yeniden aç
+                        </Button>
+                      </form>
+                    ) : null
+                  }
+                />
               </div>
             </div>
           </div>
@@ -344,6 +477,16 @@ function TicketRequesterWorkspace({
   );
 }
 
+function getDocumentRelationLabel(value: string) {
+  return (
+    {
+      PRIMARY: "Ana evrak",
+      ATTACHMENT: "Ek evrak",
+      GENERATED: "Üretilen evrak",
+    }[value] ?? value
+  );
+}
+
 function getApprovalStateLabel(state: "tamamlandi" | "sirada" | "bekliyor") {
   if (state === "tamamlandi") return "Tamamlandı";
   if (state === "sirada") return "Sırada";
@@ -360,6 +503,7 @@ function CollapsiblePanel({
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = React.useState(defaultOpen);
+  const panelId = React.useId();
 
   return (
     <Card className="border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
@@ -368,6 +512,8 @@ function CollapsiblePanel({
         <button
           type="button"
           onClick={() => setOpen((current) => !current)}
+          aria-expanded={open}
+          aria-controls={panelId}
           aria-label={open ? `${title} bölümünü daralt` : `${title} bölümünü genişlet`}
           className="focus-ring inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-background/80 text-muted-foreground transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:bg-[hsl(var(--surface-hover))] hover:text-foreground"
         >
@@ -383,6 +529,7 @@ function CollapsiblePanel({
       <AnimatePresence initial={false}>
         {open ? (
           <motion.div
+            id={panelId}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
@@ -399,11 +546,11 @@ function CollapsiblePanel({
 
 function getApprovalStateBadgeClass(state: "tamamlandi" | "sirada" | "bekliyor") {
   if (state === "tamamlandi") {
-    return "border border-emerald-200 bg-emerald-50 text-emerald-700";
+    return "border border-emerald-300 bg-emerald-100 text-emerald-900 dark:border-emerald-700/30 dark:bg-emerald-700/20 dark:text-emerald-100";
   }
 
   if (state === "sirada") {
-    return "border border-amber-200 bg-amber-50 text-amber-700";
+    return "border border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-700/30 dark:bg-amber-700/20 dark:text-amber-100";
   }
 
   return "border border-border bg-card text-foreground";
@@ -420,11 +567,11 @@ function InfoCard({
 }) {
   const toneClass =
     tone === "kritik"
-      ? "text-rose-700"
+      ? "text-rose-800 dark:text-rose-200"
       : tone === "uyari"
-        ? "text-amber-700"
+        ? "text-amber-800 dark:text-amber-200"
         : tone === "tamam"
-          ? "text-emerald-700"
+          ? "text-emerald-800 dark:text-emerald-200"
           : "text-foreground";
 
   return (

@@ -176,13 +176,8 @@ export function getOutgoingTicketWhere(params: {
 
   return {
     OR: [
+      { requesterId: params.actorId },
       { originalRequesterId: params.actorId },
-      {
-        AND: [
-          { originalRequesterId: null },
-          { requesterId: params.actorId },
-        ],
-      },
     ],
   };
 }

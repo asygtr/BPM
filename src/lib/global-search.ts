@@ -9,6 +9,54 @@ type SearchActor = {
   managedUnitId: string | null;
 };
 
+type SearchCacheEntry = {
+  expiresAt: number;
+  promise: Promise<GlobalSearchResponse>;
+};
+
+const SEARCH_CACHE_TTL_MS = 10_000;
+const SEARCH_CACHE_MAX_ENTRIES = 200;
+
+const globalSearchCacheStore = globalThis as typeof globalThis & {
+  __iticketGlobalSearchCache?: Map<string, SearchCacheEntry>;
+};
+
+function getSearchCache() {
+  if (!globalSearchCacheStore.__iticketGlobalSearchCache) {
+    globalSearchCacheStore.__iticketGlobalSearchCache = new Map();
+  }
+
+  return globalSearchCacheStore.__iticketGlobalSearchCache;
+}
+
+function buildSearchCacheKey(actor: SearchActor, query: string) {
+  return [actor.id, actor.role, actor.unitId ?? "", actor.managedUnitId ?? "", query].join("|");
+}
+
+function pruneSearchCache(now: number) {
+  const cache = getSearchCache();
+
+  for (const [key, entry] of cache.entries()) {
+    if (entry.expiresAt <= now) {
+      cache.delete(key);
+    }
+  }
+
+  if (cache.size <= SEARCH_CACHE_MAX_ENTRIES) {
+    return;
+  }
+
+  const overflow = cache.size - SEARCH_CACHE_MAX_ENTRIES;
+  const keys = cache.keys();
+  for (let index = 0; index < overflow; index += 1) {
+    const next = keys.next();
+    if (next.done) {
+      break;
+    }
+    cache.delete(next.value);
+  }
+}
+
 export type GlobalSearchUserResult = {
   id: string;
   fullName: string;
@@ -220,36 +268,6 @@ function getTicketStatusLabel(status: TicketStatus) {
   }
 }
 
-function getTicketHref(
-  actor: SearchActor,
-  ticket: {
-    id: string;
-    requesterId: string;
-    originalRequesterId: string | null;
-    assigneeId: string | null;
-    targetUnitId: string | null;
-  }
-) {
-  if (actor.role === UserRole.DIRECTOR) {
-    return `/incoming-tickets?ticket=${ticket.id}`;
-  }
-
-  const scopedUnitId = getScopedUnitId(actor);
-  const isOutgoing =
-    ticket.requesterId === actor.id ||
-    ticket.originalRequesterId === actor.id;
-
-  if (!isOutgoing && (ticket.assigneeId === actor.id || (scopedUnitId && ticket.targetUnitId === scopedUnitId))) {
-    return `/incoming-tickets?ticket=${ticket.id}`;
-  }
-
-  if (actor.role === UserRole.UNIT_MANAGER || actor.role === UserRole.MANAGER) {
-    return isOutgoing ? `/tickets?ticket=${ticket.id}` : `/incoming-tickets?ticket=${ticket.id}`;
-  }
-
-  return `/tickets?ticket=${ticket.id}`;
-}
-
 export async function searchGlobal(actor: SearchActor, rawQuery: string): Promise<GlobalSearchResponse> {
   const query = normalizeQuery(rawQuery);
   const tokens = tokenizeQuery(query);
@@ -258,13 +276,24 @@ export async function searchGlobal(actor: SearchActor, rawQuery: string): Promis
     return { users: [], tickets: [] };
   }
 
+  const cache = getSearchCache();
+  const now = Date.now();
+  const cacheKey = buildSearchCacheKey(actor, query);
+
+  pruneSearchCache(now);
+
+  const cached = cache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.promise;
+  }
+
   const userScopeWhere = buildUserScopeWhere(actor);
   const ticketScopeWhere = buildTicketScopeWhere(actor);
 
-  const [users, tickets] = await timeAsync(
+  const promise = timeAsync(
     "search.global.total",
-    () =>
-      Promise.all([
+    async () => {
+      const [users, tickets] = await Promise.all([
         userScopeWhere === null
           ? Promise.resolve([])
           : timeAsync("search.global.users", () =>
@@ -310,32 +339,45 @@ export async function searchGlobal(actor: SearchActor, rawQuery: string): Promis
                 take: 8,
               })
             ),
-      ]),
+      ]);
+
+      return {
+        users: users.map((user) => ({
+          id: user.id,
+          fullName: user.fullName,
+          email: user.email,
+          unitName: user.unit?.name ?? null,
+          roleLabel: getRoleLabel(user.role),
+          href: `/search/users/${user.id}`,
+        })),
+        tickets: tickets.map((ticket) => ({
+          id: ticket.id,
+          title: ticket.customIssueText?.trim() || ticket.title,
+          ticketNo: ticket.ticketNo,
+          description: ticket.description ?? null,
+          requesterName: ticket.requester.fullName,
+          assigneeName: ticket.assignee?.fullName ?? null,
+          targetUnitName: ticket.targetUnit?.name ?? null,
+          issueTemplateTitle: ticket.issueTemplate?.title ?? null,
+          statusLabel: getTicketStatusLabel(ticket.status),
+          href: `/search/tickets/${ticket.id}`,
+        })),
+      };
+    },
     { role: actor.role, tokenCount: tokens.length }
   );
 
-  return {
-    users: users.map((user) => ({
-      id: user.id,
-      fullName: user.fullName,
-      email: user.email,
-      unitName: user.unit?.name ?? null,
-      roleLabel: getRoleLabel(user.role),
-      href: `/search/users/${user.id}`,
-    })),
-    tickets: tickets.map((ticket) => ({
-      id: ticket.id,
-      title: ticket.customIssueText?.trim() || ticket.title,
-      ticketNo: ticket.ticketNo,
-      description: ticket.description ?? null,
-      requesterName: ticket.requester.fullName,
-      assigneeName: ticket.assignee?.fullName ?? null,
-      targetUnitName: ticket.targetUnit?.name ?? null,
-      issueTemplateTitle: ticket.issueTemplate?.title ?? null,
-      statusLabel: getTicketStatusLabel(ticket.status),
-      href: `/search/tickets/${ticket.id}`,
-    })),
-  };
+  cache.set(cacheKey, {
+    expiresAt: now + SEARCH_CACHE_TTL_MS,
+    promise,
+  });
+
+  try {
+    return await promise;
+  } catch (error) {
+    cache.delete(cacheKey);
+    throw error;
+  }
 }
 
 export async function getVisibleUserById(actor: SearchActor, userId: string) {

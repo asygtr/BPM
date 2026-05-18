@@ -10,6 +10,7 @@ import {
   sendTestEmailAction,
   type AdminActionState,
 } from "@/app/actions/admin";
+import { useAppShell } from "@/components/app-shell";
 
 type EmailSettingsView = {
   directorApproverId: string;
@@ -66,6 +67,7 @@ export function AppSettingsPanel({
   const [resetSettingsState, resetSettingsAction] = useActionState<AdminActionState, FormData>(resetEmailSettingsAction, {
     status: "idle",
   });
+  const { requestConfirmation } = useAppShell();
 
   return (
     <div className="space-y-6">
@@ -310,9 +312,14 @@ export function AppSettingsPanel({
                 <button
                   type="submit"
                   onClick={(event) => {
-                    if (!confirm("Mail şablonlarını temizlemek istiyor musunuz?")) {
-                      event.preventDefault();
-                    }
+                    event.preventDefault();
+                    requestConfirmation({
+                      title: "Mail şablonları temizlensin mi?",
+                      message: "Kaydedilmiş mail şablonları varsayılan boş duruma dönecek.",
+                      confirmLabel: "Şablonları temizle",
+                      variant: "destructive",
+                      onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
+                    });
                   }}
                   className="rounded-[var(--radius-md)] border border-border/70 px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
                 >
@@ -323,9 +330,14 @@ export function AppSettingsPanel({
                 <button
                   type="submit"
                   onClick={(event) => {
-                    if (!confirm("Mail ayarlarını sıfırlamak istiyor musunuz?")) {
-                      event.preventDefault();
-                    }
+                    event.preventDefault();
+                    requestConfirmation({
+                      title: "Mail ayarları sıfırlansın mı?",
+                      message: "Mail gönderim ayarları kalıcı olarak temizlenecek.",
+                      confirmLabel: "Ayarları sıfırla",
+                      variant: "destructive",
+                      onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
+                    });
                   }}
                   className="rounded-[var(--radius-md)] border border-rose-200 px-4 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-50"
                 >
