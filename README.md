@@ -1,46 +1,80 @@
 ## IT Ticket Platform
 
-This project is being rebuilt as a Docker-based IT service management foundation.
+TR: Bu proje Docker tabanli bir IT hizmet yonetimi altyapisi olarak gelistirilmektedir. Uygulama Docker icinde calisacak sekilde hazirdir.
 
-Current stack:
+EN: This project is being rebuilt as a Docker-based IT service management foundation. The application is ready to run inside Docker.
+
+## Teknoloji Yigini / Current Stack
 
 - Next.js 16
 - PostgreSQL
 - Prisma
 - Docker Compose
 
-## Quick Start With Docker
+## Docker Ile Hizli Baslangic / Quick Start With Docker
 
-Run this from the repository root:
+TR: Bu komutu depo kokunden calistirin:
+
+EN: Run this command from the repository root:
 
 ```bash
 docker compose up --build
 ```
 
-Services:
+TR: `docker-compose.yml` dosyasi `iticket-app` klasorunun bir ust seviyesindedir. Yani komut `ITTICKET/` kokunden calismalidir, `iticket-app/` icinden degil.
 
-- app: `http://localhost:2000`
-- postgres: `localhost:5432`
+EN: The `docker-compose.yml` file lives one level above `iticket-app`. Run the command from the `ITTICKET/` repository root, not from inside `iticket-app/`.
 
-For local network access, open the app from:
+## Servisler / Services
 
-- `http://<server-ip>:2000`
+- `app`: `http://localhost:2000`
+- `postgres`: `localhost:5432`
 
-The Docker setup runs the production server on `0.0.0.0`, and auth uses the incoming host instead of a
-hardcoded LAN IP. This means the app can continue working even if the machine's LAN IP changes, as long as
-clients use the current IP address.
+TR: Veritabani portu host tarafinda `127.0.0.1:5432` olarak acilmistir. Yani PostgreSQL varsayilan olarak sadece ayni makineden erisilir.
 
-The application container automatically runs:
+EN: The database is exposed as `127.0.0.1:5432` on the host, which means PostgreSQL is only reachable from the same machine by default.
+
+## Yerel Ag Erisimi / Local Network Access
+
+TR: Baska bir cihazdan uygulamayi acmak icin sunucu IP adresini kullanin:
+
+EN: To open the application from another device on the local network, use the host machine IP:
+
+```text
+http://<server-ip>:2000
+```
+
+TR: Docker kurulumu uygulamayi `0.0.0.0` uzerinde ayaga kaldirir. Kimlik dogrulama da sabit bir LAN IP yerine gelen istegin host bilgisini kullanir. Bu sayede makinenin yerel IP adresi degisse bile istemciler guncel IP ile erismeye devam edebilir.
+
+EN: The Docker setup binds the production server to `0.0.0.0`. Authentication uses the incoming request host instead of a hardcoded LAN IP. This allows the app to keep working even if the machine LAN IP changes, as long as clients use the current IP address.
+
+## Docker Icinde Calisma Akisi / What Runs Inside Docker
+
+TR: Uygulama container'i baslarken su adimlari otomatik calistirir:
+
+EN: When the application container starts, it automatically runs:
 
 1. `npm run db:generate`
 2. `npm run db:push`
 3. `npm run db:seed`
 4. `npm run build`
-5. `npm run start -- --hostname 0.0.0.0 --port 3000`
+5. `HOSTNAME=0.0.0.0 PORT=3000 node .next/standalone/server.js`
 
-## Local Commands
+TR: Yani proje Docker icinde veritabani semasini olusturur, seed verisini yukler, build alir ve production server olarak ayağa kalkar.
 
-Inside `iticket-app`:
+EN: In other words, the Docker container prepares the Prisma client, applies the database schema, seeds initial data, builds the app, and starts the production server.
+
+## Docker Icin Gerekli Dosyalar / Docker Files
+
+- Compose file: `../docker-compose.yml`
+- App Dockerfile: `./Dockerfile`
+- Docker env file: `./.env.docker`
+
+## Yerel Gelistirme Komutlari / Local Development Commands
+
+TR: `iticket-app` klasoru icinde:
+
+EN: Inside the `iticket-app` folder:
 
 ```bash
 npm install
@@ -50,16 +84,20 @@ npm run db:seed
 npm run dev
 ```
 
-## Environment Files
+## Ortam Dosyalari / Environment Files
 
-- `.env.local`: local host development
-- `.env.docker`: Docker development
+- `.env.local`: yerel host gelistirme / local host development
+- `.env.docker`: Docker gelistirme / Docker development
 
-### Email Notifications
+## E-Posta Bildirimleri / Email Notifications
 
-Ticket creation can send a simple notification email to the currently assigned user.
+TR: Talep olusturma sirasinda, kayit o anda kime atandiysa ona basit bir bildirim e-postasi gonderilebilir.
 
-Set these variables in `.env.local` or `.env.docker`:
+EN: Ticket creation can send a simple notification email to the currently assigned user.
+
+TR: Bu degiskenleri `.env.local` veya `.env.docker` icinde tanimlayin:
+
+EN: Set these variables in `.env.local` or `.env.docker`:
 
 ```env
 SMTP_HOST="smtp.company.local"
@@ -70,34 +108,43 @@ SMTP_PASS="your-password"
 MAIL_FROM="IT Ticket <noreply@company.local>"
 ```
 
-If these values are empty, the app skips email sending and continues normally.
+TR: Bu alanlar bos birakilirsa uygulama mail gonderimini atlar ve normal sekilde calismaya devam eder.
 
-### Authentication
+EN: If these values are empty, the app skips email sending and continues normally.
 
-The current app uses the built-in NextAuth credentials flow.
+## Kimlik Dogrulama / Authentication
 
-Notes for Docker network access:
+TR: Mevcut uygulama NextAuth credentials akisini kullanir.
 
-- Do not hardcode `NEXTAUTH_URL` to a specific LAN IP in `.env.docker`
-- The container should infer the active host from the incoming request
-- If another device on the network still cannot connect, check the host machine firewall for port `2000`
+EN: The current app uses the built-in NextAuth credentials flow.
 
-## Current Product Direction
+### Docker Ag Notlari / Docker Network Notes
+
+- TR: `.env.docker` icinde `NEXTAUTH_URL` degiskenini belirli bir LAN IP adresine sabitlemeyin.
+  EN: Do not hardcode `NEXTAUTH_URL` to a specific LAN IP in `.env.docker`.
+- TR: Container gelen istegin host bilgisinden aktif adresi cikarmalidir.
+  EN: The container should infer the active host from the incoming request.
+- TR: Agdaki diger cihazlar yine de baglanamiyorsa host makinede `2000` portu icin firewall kontrolu yapin.
+  EN: If another device on the network still cannot connect, check the host machine firewall for port `2000`.
+
+## Urun Yonelimi / Current Product Direction
 
 - Docker-first development
 - PostgreSQL-backed dashboard
-- Prisma data model for departments, users, tickets, priorities and statuses
+- Prisma data model for departments, users, tickets, priorities, and statuses
 - bootstrap setup for required system definitions and the initial admin account
 
-## Release Tracking
+## Surum Takibi / Release Tracking
 
 - Application version: `package.json`
 - User-facing release label: generated from app version or `NEXT_PUBLIC_RELEASE_LABEL`
 - Change history: [CHANGELOG.md](./CHANGELOG.md)
 
-## Versioning Policy
+## Surumleme Politikasi / Versioning Policy
 
-This project must follow a release rule that is visible to every contributor.
+TR: Bu proje, katkida bulunan herkesin gorebilecegi acik bir surumleme kurali izlemelidir.
+
+EN: This project must follow a release rule that is visible to every contributor.
 
 - Until the product is considered stable, the application stays in `beta` and uses `0.x.y` versions.
 - `PATCH` (`0.1.1`) is increased for bug fixes, text corrections, small UI updates, and low-risk maintenance work.
@@ -106,9 +153,11 @@ This project must follow a release rule that is visible to every contributor.
 - Every user-visible change should be added to `CHANGELOG.md` under `Unreleased` before release.
 - When a release is made, `Unreleased` entries should be moved under the new version heading and `package.json` version must be updated in the same change.
 
-## When To Bump The Version
+## Ne Zaman Versiyon Artirilmali / When To Bump The Version
 
-Anyone reading this repository should assume the version must be increased when at least one of these happens:
+TR: Depoyu okuyan herkes, asagidaki kosullardan en az biri olustugunda surumun artirilmasi gerektigini varsaymalidir.
+
+EN: Anyone reading this repository should assume the version must be increased when at least one of these happens:
 
 - A user-facing feature is added, removed, or meaningfully changed
 - A workflow, approval step, routing rule, or operational behavior changes
@@ -116,9 +165,11 @@ Anyone reading this repository should assume the version must be increased when 
 - Security-sensitive behavior is updated
 - UI text, layout, interaction, or accessibility changes in a release-worthy way
 
-Do not leave important code changes under the same version for long periods. If the product changed in a way that matters to users or operations, increase the version and record it in `CHANGELOG.md`.
+TR: Kullanici veya operasyon acisindan onemli degisiklikler ayni surum altinda uzun sure birakilmamalidir. Urun anlamli bicimde degistiyse versiyonu artirin ve `CHANGELOG.md` icine yazin.
 
-## Next Planned Features
+EN: Do not leave important code changes under the same version for long periods. If the product changed in a way that matters to users or operations, increase the version and record it in `CHANGELOG.md`.
+
+## Sonraki Planlanan Ozellikler / Next Planned Features
 
 - ticket creation flow
 - asset and device inventory
