@@ -11,6 +11,7 @@ import {
   type AdminActionState,
 } from "@/app/actions/admin";
 import { useAppShell } from "@/components/app-shell";
+import { Button } from "@/components/ui/button";
 
 type EmailSettingsView = {
   directorApproverId: string;
@@ -309,8 +310,9 @@ export function AppSettingsPanel({
             </div>
             <div className="flex flex-wrap gap-3">
               <form action={resetTemplatesAction}>
-                <button
+                <Button
                   type="submit"
+                  variant="outline"
                   onClick={(event) => {
                     event.preventDefault();
                     requestConfirmation({
@@ -321,14 +323,14 @@ export function AppSettingsPanel({
                       onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
                     });
                   }}
-                  className="rounded-[var(--radius-md)] border border-border/70 px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
                 >
                   Şablonları temizle
-                </button>
+                </Button>
               </form>
               <form action={resetSettingsAction}>
-                <button
+                <Button
                   type="submit"
+                  variant="destructive"
                   onClick={(event) => {
                     event.preventDefault();
                     requestConfirmation({
@@ -339,10 +341,9 @@ export function AppSettingsPanel({
                       onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
                     });
                   }}
-                  className="rounded-[var(--radius-md)] border border-rose-200 px-4 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-50"
                 >
                   Mail ayarlarını sıfırla
-                </button>
+                </Button>
               </form>
             </div>
             <ActionFeedback state={resetTemplatesState} />
@@ -350,13 +351,10 @@ export function AppSettingsPanel({
           </section>
 
           <div className="flex justify-end">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-2 rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-[var(--shadow-xs)] transition-[filter,transform] duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:brightness-95 active:scale-[0.985]"
-            >
+            <Button type="submit">
               <ShieldCheck className="h-4 w-4" />
               Ayarları kaydet
-            </button>
+            </Button>
           </div>
         </form>
 
@@ -405,13 +403,10 @@ export function AppSettingsPanel({
               <Field label="Test alıcı e-posta">
                 <input type="email" name="testRecipient" className="native-field" placeholder="ornek@firma.com" />
               </Field>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-2 rounded-[var(--radius-md)] border border-border/70 px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
-              >
+              <Button type="submit" variant="outline">
                 <TestTube2 className="h-4 w-4" />
                 Test maili gönder
-              </button>
+              </Button>
               <ActionFeedback state={testState} />
             </form>
           </section>

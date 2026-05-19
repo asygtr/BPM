@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { canViewGateBoard } from "@/lib/permissions";
 import { markLeaveGateExitFormAction } from "@/app/actions/tickets";
 import { getLeaveDurationLabel, getLeaveGateStatusLabel, getLeaveTypeLabel } from "@/lib/leave";
+import { Button } from "@/components/ui/button";
 import { PageShell } from "@/components/ui/page-shell";
 
 export const dynamic = "force-dynamic";
@@ -104,9 +105,9 @@ export default async function GatePage() {
                 </div>
                 <form action={markLeaveGateExitFormAction} className="mt-5 flex justify-end">
                   <input type="hidden" name="leaveRequestId" value={leave.id} />
-                  <button type="submit" className="rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:brightness-95">
+                  <Button type="submit" size="sm">
                     Çıkış yaptı olarak işaretle
-                  </button>
+                  </Button>
                 </form>
               </article>
             );

@@ -28,10 +28,18 @@ type PageHeaderProps = {
 };
 
 export function PageShell({ children, className, size = "wide" }: PageShellProps) {
+  const sizeClass =
+    size === "form"
+      ? "max-w-[980px]"
+      : size === "default"
+      ? "max-w-[1280px]"
+      : "max-w-[1600px]";
+
   return (
     <div
       className={cn(
         "flex w-full min-w-0 flex-col gap-6 py-6 pr-2 md:py-8 xl:pr-4",
+        sizeClass,
         className,
       )}
     >

@@ -13,6 +13,7 @@ import {
   deleteTicketMaterialAction,
   deleteTicketUpdateAction,
   approveTicketFormAction,
+  saveTicketVehicleUsageAction,
   rejectTicketFormAction,
   releaseUnitQueueTicketAction,
   submitAssessmentAnswersAction,
@@ -74,6 +75,24 @@ type TicketMaterialView = {
   createdAt: string;
 };
 
+type TicketVehicleUsageView = {
+  id: string;
+  vehicleUsed: boolean;
+  arventoNode?: string | null;
+  arventoVehicleLabel?: string | null;
+  usageDate?: string | null;
+  entryAt?: string | null;
+  exitAt?: string | null;
+  note?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type ArventoVehicle = {
+  node: string;
+  label: string;
+};
+
 export function TicketApprovalForm({ ticketId }: { ticketId: string }) {
   return (
     <Card className="surface-1 border-border/70 shadow-[var(--shadow-sm)]">
@@ -123,12 +142,14 @@ export function TicketOperationForm({
   status,
   operationOptions,
   materials = [],
+  vehicleUsage = null,
   canManageMaterials = false,
 }: {
   ticketId: string;
   status: TicketStatus;
   operationOptions: TicketOperationOption[];
   materials?: TicketMaterialView[];
+  vehicleUsage?: TicketVehicleUsageView | null;
   canManageMaterials?: boolean;
 }) {
   const canTakeInProgress =
@@ -165,6 +186,14 @@ export function TicketOperationForm({
         ) : null}
 
         {showWorklogTools ? <TicketWorklogComposer ticketId={ticketId} canWait={canWait} canResolve={canResolve} operationOptions={operationOptions} /> : null}
+
+        {showWorklogTools ? (
+          <TicketVehicleUsageSection
+            ticketId={ticketId}
+            vehicleUsage={vehicleUsage}
+            canManageVehicleUsage={canManageMaterials}
+          />
+        ) : null}
 
         {showWorklogTools ? (
           <TicketMaterialForm
@@ -586,6 +615,217 @@ function TicketWorklogComposer({
   );
 }
 
+function TicketVehicleUsageSection({
+  ticketId,
+  vehicleUsage,
+  canManageVehicleUsage,
+}: {
+  ticketId: string;
+  vehicleUsage?: TicketVehicleUsageView | null;
+  canManageVehicleUsage: boolean;
+}) {
+  const [state, action] = useActionState(saveTicketVehicleUsageAction, initialActionState);
+  const [vehicles, setVehicles] = useState<ArventoVehicle[]>([]);
+  const [loadingVehicles, setLoadingVehicles] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [vehicleUsed, setVehicleUsed] = useState(Boolean(vehicleUsage?.vehicleUsed));
+  const [selectedNode, setSelectedNode] = useState(vehicleUsage?.arventoNode ?? "");
+  const [entryAt, setEntryAt] = useState(vehicleUsage?.entryAt ?? "");
+  const [exitAt, setExitAt] = useState(vehicleUsage?.exitAt ?? "");
+  const [note, setNote] = useState(vehicleUsage?.note ?? "");
+
+  const selectedVehicle = vehicles.find((vehicle) => vehicle.node === selectedNode);
+
+  useEffect(() => {
+    if (!canManageVehicleUsage) {
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingVehicles(true);
+    setFetchError(null);
+
+    fetch("/api/arvento/vehicles")
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload?.message || "Arvento araç listesi alınamadı.");
+        }
+
+        return payload as { vehicles?: ArventoVehicle[] };
+      })
+      .then((payload) => {
+        if (!cancelled) {
+          setVehicles(payload.vehicles ?? []);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setFetchError(error instanceof Error ? error.message : "Arvento araç listesi alınamadı.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingVehicles(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canManageVehicleUsage]);
+
+  return (
+    <Card className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-5 shadow-[var(--shadow-xs)]">
+      <div className="space-y-4">
+        <div>
+          <p className="text-sm font-medium text-foreground">Araç kullanımı</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Bu talep için seçilen araç ve kullanım tarihi burada saklanır.
+          </p>
+        </div>
+
+        {vehicleUsage ? (
+          <div className="rounded-[var(--radius-lg)] border border-border/70 bg-card/75 p-4">
+            <p className="text-sm font-semibold text-foreground">Mevcut araç kaydı</p>
+            <p className="mt-2 text-sm text-foreground">
+              Araç kullanıldı: {vehicleUsage.vehicleUsed ? "Evet" : "Hayır"}
+            </p>
+            {vehicleUsage.arventoVehicleLabel ? (
+              <p className="text-sm text-muted-foreground">Araç: {vehicleUsage.arventoVehicleLabel}</p>
+            ) : null}
+            {vehicleUsage.entryAt ? (
+              <p className="text-sm text-muted-foreground">Giriş saati: {vehicleUsage.entryAt}</p>
+            ) : null}
+            {vehicleUsage.exitAt ? (
+              <p className="text-sm text-muted-foreground">Çıkış saati: {vehicleUsage.exitAt}</p>
+            ) : null}
+            {vehicleUsage.note ? <p className="text-sm text-muted-foreground">Not: {vehicleUsage.note}</p> : null}
+          </div>
+        ) : (
+          <div className="rounded-[var(--radius-lg)] border border-dashed border-border/70 bg-card/60 p-4 text-sm text-muted-foreground">
+            Henüz araç kullanım kaydı yok.
+          </div>
+        )}
+
+        {canManageVehicleUsage ? (
+          <form action={action} className="space-y-4">
+            <input type="hidden" name="ticketId" value={ticketId} />
+            <div className="grid gap-3 lg:grid-cols-2">
+              <div className="space-y-2">
+                <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Araç kullanıldı mı?</label>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      name="vehicleUsed"
+                      value="true"
+                      checked={vehicleUsed}
+                      onChange={(event) => {
+                        setVehicleUsed(event.target.checked);
+                          if (event.target.checked && !entryAt) {
+                            setEntryAt(new Date().toISOString().slice(0, 16));
+                          }
+                          if (event.target.checked && !exitAt) {
+                            setExitAt(new Date().toISOString().slice(0, 16));
+                          }
+                        }}
+                      />
+                      Evet
+                    </label>
+                  </div>
+                </div>
+                {vehicleUsed ? (
+                  <>
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Giriş saati ?</label>
+                      <Input
+                        name="entryAt"
+                        type="datetime-local"
+                        value={entryAt}
+                        onChange={(event) => setEntryAt(event.target.value)}
+                      />
+                      <p className="text-xs text-muted-foreground">Giriş ve çıkış saatleri seçilen aracın verileriyle uyumlu olmalıdır. 15 dakikaya kadar fark tolere edilir.</p>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+
+              {vehicleUsed ? (
+                <>
+                  <div className="grid gap-3 lg:grid-cols-3">
+                    <div className="space-y-2 lg:col-span-2">
+                      <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Araç seçin</label>
+                      <Select
+                        name="arventoNode"
+                        value={selectedNode}
+                        onChange={(event) => setSelectedNode(event.target.value)}
+                        disabled={loadingVehicles}
+                      >
+                        <option value="">Araç seçin</option>
+                        {vehicles.map((vehicle) => (
+                          <option key={vehicle.node} value={vehicle.node}>
+                            {vehicle.label}
+                          </option>
+                        ))}
+                      </Select>
+                      {loadingVehicles ? (
+                        <p className="text-xs text-muted-foreground">Araç listesi yükleniyor...</p>
+                      ) : null}
+                      {fetchError ? (
+                        <p className="text-xs text-rose-600">{fetchError}</p>
+                      ) : null}
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Seçilen araç</label>
+                      <Input readOnly value={selectedVehicle ? selectedVehicle.label : "Seçilen araç yok"} />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Çıkış saati ?</label>
+                      <Input
+                        name="exitAt"
+                        type="datetime-local"
+                        value={exitAt}
+                        onChange={(event) => setExitAt(event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Açıklama</label>
+                      <Textarea
+                        name="note"
+                        rows={4}
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                        placeholder="Araç kullanımına ilişkin kısa bir not ekleyin."
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : null}
+
+            <input
+              type="hidden"
+              name="arventoVehicleLabel"
+              value={vehicleUsed ? selectedVehicle?.label || vehicleUsage?.arventoVehicleLabel || "" : ""}
+            />
+
+            <div className="flex justify-end">
+              <Button type="submit" variant="outline">
+                Araç kullanımını kaydet
+              </Button>
+            </div>
+            <FormStateMessage state={state} />
+          </form>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
 function TicketMaterialForm({
   ticketId,
   materials,
@@ -720,10 +960,8 @@ export function TicketUpdateForm({
 
 export function RequesterTicketActions({
   ticketId,
-  canReopen,
 }: {
   ticketId: string;
-  canReopen?: boolean;
 }) {
   return (
     <Card className="border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">

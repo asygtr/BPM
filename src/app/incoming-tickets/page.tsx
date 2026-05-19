@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { formatIntakeEntries, humanizeToken } from "@/lib/ticket-display-utils";
+import { formatIntakeEntries } from "@/lib/ticket-display-utils";
 import { SignInPanel } from "@/components/auth/sign-in-panel";
 import { AssignedTicketsPanel } from "@/components/tickets/admin-queue-panel";
 import { canManageTicketUpdate, canViewIncomingTickets, getIncomingTicketWhere, isDirectorRole } from "@/lib/permissions";
@@ -381,6 +381,21 @@ export default async function IncomingTicketsPage({
             },
             orderBy: [{ createdAt: "desc" }],
           },
+          vehicleUsage: {
+            select: {
+              id: true,
+              vehicleUsed: true,
+              arventoNode: true,
+              arventoVehicleLabel: true,
+              usageDate: true,
+              entryAt: true,
+              exitAt: true,
+              vehicleStatusLastSeenAt: true,
+              note: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+          },
           attachments: {
             orderBy: [{ createdAt: "desc" }],
             select: {
@@ -537,6 +552,21 @@ export default async function IncomingTicketsPage({
               fullName: true;
             };
           };
+        };
+      };
+      vehicleUsage: {
+        select: {
+          id: true;
+          vehicleUsed: true;
+          arventoNode: true;
+          arventoVehicleLabel: true;
+          usageDate: true;
+          entryAt: true;
+          exitAt: true;
+          vehicleStatusLastSeenAt: true;
+          note: true;
+          createdAt: true;
+          updatedAt: true;
         };
       };
       attachments: {
@@ -700,6 +730,25 @@ export default async function IncomingTicketsPage({
           minute: "2-digit",
         }).format(attachment.createdAt),
       })),
+      vehicleUsage: ticket.vehicleUsage
+        ? {
+            id: ticket.vehicleUsage.id,
+            vehicleUsed: ticket.vehicleUsage.vehicleUsed,
+            arventoNode: ticket.vehicleUsage.arventoNode,
+            arventoVehicleLabel: ticket.vehicleUsage.arventoVehicleLabel,
+            usageDate: ticket.vehicleUsage.usageDate
+              ? ticket.vehicleUsage.usageDate.toISOString().slice(0, 10)
+              : null,
+            entryAt: ticket.vehicleUsage.entryAt ? ticket.vehicleUsage.entryAt.toISOString() : null,
+            exitAt: ticket.vehicleUsage.exitAt ? ticket.vehicleUsage.exitAt.toISOString() : null,
+            vehicleStatusLastSeenAt: ticket.vehicleUsage.vehicleStatusLastSeenAt
+              ? ticket.vehicleUsage.vehicleStatusLastSeenAt.toISOString()
+              : null,
+            note: ticket.vehicleUsage.note,
+            createdAt: ticket.vehicleUsage.createdAt.toISOString(),
+            updatedAt: ticket.vehicleUsage.updatedAt.toISOString(),
+          }
+        : null,
       canManageMaterials: isDirector || ticket.assigneeId === user.id,
       ownershipCooldownActive: ownershipCooldown.active,
       ownershipCooldownMessage:
@@ -814,7 +863,9 @@ export default async function IncomingTicketsPage({
     serviceTargets: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.serviceTargets : getTicketServiceTargetSummaries(ticket.serviceTargets),
     materials: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.materials : [],
     attachments: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.attachments : [],
+    vehicleUsage: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.vehicleUsage : null,
     canManageMaterials: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.canManageMaterials : false,
+    canManageVehicleUsage: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.canManageMaterials : false,
     parentTicketId: ticket.parentTicketId,
     ownershipCooldownActive: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.ownershipCooldownActive : false,
     ownershipCooldownMessage: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.ownershipCooldownMessage : null,

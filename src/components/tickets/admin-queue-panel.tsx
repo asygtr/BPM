@@ -164,13 +164,27 @@ export type QueueTicket = {
     addedByName: string;
     createdAt: string;
   }>;
+  vehicleUsage?: {
+    id: string;
+    vehicleUsed: boolean;
+    arventoNode?: string | null;
+    arventoVehicleLabel?: string | null;
+    usageDate?: string | null;
+    entryAt?: string | null;
+    exitAt?: string | null;
+    vehicleStatusLastSeenAt?: string | null;
+    note?: string | null;
+    createdAt: string;
+    updatedAt: string;
+  } | null;
+  canManageMaterials?: boolean;
+  canManageVehicleUsage?: boolean;
   attachments?: Array<{
     id: string;
     name: string;
     sizeLabel: string;
     createdAt: string;
   }>;
-  canManageMaterials?: boolean;
 };
 
 type QueueSummaryProps = {
@@ -716,6 +730,25 @@ function TicketDetailPanel({
           </div>
         ) : null}
 
+        {ticket.vehicleUsage ? (
+          <div className="mt-5 rounded-2xl border border-border/70 bg-card/75 px-4 py-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Araç kullanımı</p>
+            <div className="mt-3 rounded-xl border border-border/60 bg-background/80 px-3 py-3">
+              <p className="text-sm font-medium text-foreground">Araç kullanıldı: {ticket.vehicleUsage.vehicleUsed ? "Evet" : "Hayır"}</p>
+              {ticket.vehicleUsage.arventoVehicleLabel ? (
+                <p className="mt-1 text-sm text-muted-foreground">Araç: {ticket.vehicleUsage.arventoVehicleLabel}</p>
+              ) : null}
+              {ticket.vehicleUsage.entryAt ? (
+                <p className="mt-1 text-sm text-muted-foreground">Giriş saati: {ticket.vehicleUsage.entryAt}</p>
+              ) : null}
+              {ticket.vehicleUsage.exitAt ? (
+                <p className="mt-1 text-sm text-muted-foreground">Çıkış saati: {ticket.vehicleUsage.exitAt}</p>
+              ) : null}
+              {ticket.vehicleUsage.note ? <p className="mt-2 text-sm text-foreground">{ticket.vehicleUsage.note}</p> : null}
+            </div>
+          </div>
+        ) : null}
+
         {ticket.intakeEntries?.length ? (
           <div className="mt-5 rounded-2xl border border-border/70 bg-card/75 px-4 py-4">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">İlk ihtiyaç girdileri</p>
@@ -744,6 +777,7 @@ function TicketDetailPanel({
           status={ticket.status}
           operationOptions={ticket.operationOptions ?? []}
           materials={ticket.materials ?? []}
+          vehicleUsage={ticket.vehicleUsage ?? null}
           canManageMaterials={ticket.canManageMaterials ?? false}
         />
       ) : null}

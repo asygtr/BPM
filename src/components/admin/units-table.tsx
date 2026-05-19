@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { Building2, PencilLine, Plus, Trash2, UserRoundCog } from "lucide-react";
 import { createUnit, updateUnit, deleteUnit, AdminActionState } from "@/app/actions/admin";
 import { useAppShell } from "@/components/app-shell";
+import { Button } from "@/components/ui/button";
 
 interface Unit {
   id: string;
@@ -29,7 +30,6 @@ interface UnitsTableProps {
   canCreateUnits: boolean;
   canDeleteUnits: boolean;
   canManageLeadershipAssignments: boolean;
-  canManageAllUnits: boolean;
 }
 
 export function UnitsTable({
@@ -39,7 +39,6 @@ export function UnitsTable({
   canCreateUnits,
   canDeleteUnits,
   canManageLeadershipAssignments,
-  canManageAllUnits,
 }: UnitsTableProps) {
   const [showCreateForm, setShowCreateForm] = useState(false);
 
@@ -57,14 +56,10 @@ export function UnitsTable({
             </p>
           </div>
           {canCreateUnits ? (
-            <button
-              type="button"
-              onClick={() => setShowCreateForm((value) => !value)}
-              className="inline-flex items-center gap-2 rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-[var(--shadow-xs)] transition-[filter,transform] duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:brightness-95 active:scale-[0.985]"
-            >
+            <Button type="button" onClick={() => setShowCreateForm((value) => !value)}>
               <Plus className="h-4 w-4" />
               {showCreateForm ? "Formu kapat" : "Yeni departman"}
-            </button>
+            </Button>
           ) : null}
         </div>
         <p className="mt-4 text-sm text-muted-foreground">Toplam {units.length} departman kayıtlı.</p>
@@ -81,7 +76,6 @@ export function UnitsTable({
             canEditUnits={canEditUnits}
             canDeleteUnits={canDeleteUnits}
             canManageLeadershipAssignments={canManageLeadershipAssignments}
-            canManageAllUnits={canManageAllUnits}
           />
         ))}
         {units.length === 0 ? (
@@ -130,20 +124,13 @@ function CreateUnitForm({ users, onCancel }: { users: User[]; onCancel: () => vo
       </Field>
       <Feedback state={state} />
       <div className="flex gap-3">
-        <button
-          type="submit"
-          className="inline-flex items-center gap-2 rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-[var(--shadow-xs)] transition-[filter,transform] duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:brightness-95 active:scale-[0.985]"
-        >
+        <Button type="submit">
           <Plus className="h-4 w-4" />
           Departmanı kaydet
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-[var(--radius-md)] border border-border/70 px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
-        >
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel}>
           Vazgeç
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -155,14 +142,12 @@ function UnitCard({
   canEditUnits,
   canDeleteUnits,
   canManageLeadershipAssignments,
-  canManageAllUnits,
 }: {
   unit: Unit;
   users: User[];
   canEditUnits: boolean;
   canDeleteUnits: boolean;
   canManageLeadershipAssignments: boolean;
-  canManageAllUnits: boolean;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [state, action] = useActionState<AdminActionState, FormData>(updateUnit, { status: "idle" });
@@ -198,14 +183,10 @@ function UnitCard({
         </div>
 
         {canEditUnits ? (
-          <button
-            type="button"
-            onClick={() => setIsEditing((value) => !value)}
-            className="inline-flex items-center gap-2 rounded-[var(--radius-md)] border border-border/70 px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
-          >
+          <Button type="button" variant="outline" onClick={() => setIsEditing((value) => !value)}>
             <PencilLine className="h-4 w-4" />
             {isEditing ? "Düzenlemeyi kapat" : "Düzenle"}
-          </button>
+          </Button>
         ) : null}
       </div>
 
@@ -256,13 +237,10 @@ function UnitCard({
             </Field>
             <Feedback state={state} />
             <div className="flex justify-end">
-              <button
-                type="submit"
-                className="inline-flex items-center gap-2 rounded-[var(--radius-md)] bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-[var(--shadow-xs)] transition-[filter,transform] duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:brightness-95 active:scale-[0.985]"
-              >
+              <Button type="submit">
                 <PencilLine className="h-4 w-4" />
                 Kaydet
-              </button>
+              </Button>
             </div>
           </form>
 
@@ -275,8 +253,9 @@ function UnitCard({
                 </p>
               </div>
               <input type="hidden" name="unitId" value={unit.id} />
-              <button
+              <Button
                 type="submit"
+                variant="destructive"
                 onClick={(event) => {
                   event.preventDefault();
                   requestConfirmation({
@@ -287,11 +266,10 @@ function UnitCard({
                     onConfirm: () => HTMLFormElement.prototype.submit.call(event.currentTarget.form!),
                   });
                 }}
-                className="inline-flex items-center gap-2 rounded-[var(--radius-md)] bg-rose-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-rose-700"
               >
                 <Trash2 className="h-4 w-4" />
                 Departmanı sil
-              </button>
+              </Button>
               <Feedback state={deleteState} />
             </form>
           ) : null}

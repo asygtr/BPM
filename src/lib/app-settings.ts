@@ -136,3 +136,25 @@ export async function getUiConfigView() {
   const settings = await getGlobalAppSettings();
   return getUiConfigFromSettings(settings);
 }
+
+export type ArventoSettingsView = {
+  arventoEnabled: boolean;
+  arventoApiUrl: string;
+  arventoUsername: string;
+  hasArventoPin1: boolean;
+  hasArventoPin2: boolean;
+  arventoLanguage: string;
+};
+
+export async function getArventoSettingsView(): Promise<ArventoSettingsView> {
+  const settings = await getGlobalAppSettings();
+
+  return {
+    arventoEnabled: settings?.arventoEnabled ?? false,
+    arventoApiUrl: settings?.arventoApiUrl ?? "https://ws.arvento.com/v1/report.asmx",
+    arventoUsername: settings?.arventoUsername ?? "",
+    hasArventoPin1: Boolean(settings?.arventoPin1 ?? ""),
+    hasArventoPin2: Boolean(settings?.arventoPin2 ?? ""),
+    arventoLanguage: settings?.arventoLanguage ?? "tr",
+  };
+}

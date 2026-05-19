@@ -11,9 +11,10 @@ import { ServiceTargetPoliciesTable } from "@/components/admin/service-target-po
 import { RolePermissionsPanel } from "@/components/admin/role-permissions-panel";
 import { BulkImportPanel } from "@/components/admin/bulk-import-panel";
 import { AppSettingsPanel } from "@/components/admin/app-settings-panel";
+import { IntegrationSettingsPanel } from "@/components/admin/integration-settings-panel";
 import { getReportOptions } from "@/lib/reporting";
 import { MotionPage, MotionSection } from "@/components/motion-system";
-import { getEmailSettingsView } from "@/lib/app-settings";
+import { getEmailSettingsView, getArventoSettingsView } from "@/lib/app-settings";
 import { timeAsync } from "@/lib/performance-monitor";
 import { getUiConfigFromSettings } from "@/lib/ui-config";
 import { getRolePermissionMatrix, roleHasPermission } from "@/lib/role-permissions";
@@ -44,7 +45,7 @@ async function getSettingsData(actorRole: UserRole, actorId: string | null, mana
   const isUnitScopedActor = actorRole === UserRole.UNIT_MANAGER || actorRole === UserRole.MANAGER;
   const scopedUnitId = isUnitScopedActor ? scopeUnitId ?? "__missing_unit_scope__" : null;
 
-  const [users, units, groups, definitions, operationTypes, serviceTargetPolicies, reportOptions, emailSettings, rolePermissionMatrix] = await Promise.all([
+  const [users, units, groups, definitions, operationTypes, serviceTargetPolicies, reportOptions, emailSettings, arventoSettings, rolePermissionMatrix] = await Promise.all([
     prisma.user.findMany({
       where: scopedUnitId ? { unitId: scopedUnitId } : undefined,
       include: {
@@ -100,17 +101,17 @@ async function getSettingsData(actorRole: UserRole, actorId: string | null, mana
       orderBy: [{ groupId: "asc" }, { sortOrder: "asc" }],
     }),
     prisma.operationType.findMany({
-          where: scopedUnitId
-            ? {
-                OR: [{ unitId: scopedUnitId }, { unitId: null }],
-              }
-            : undefined,
-          include: {
-            unit: { select: { name: true } },
-            issueTemplate: { select: { title: true } },
-          },
-          orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
-        }),
+      where: scopedUnitId
+        ? {
+            OR: [{ unitId: scopedUnitId }, { unitId: null }],
+          }
+        : undefined,
+      include: {
+        unit: { select: { name: true } },
+        issueTemplate: { select: { title: true } },
+      },
+      orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
+    }),
     prisma.serviceTargetPolicy.findMany({
       where: scopedUnitId
         ? {
@@ -125,6 +126,7 @@ async function getSettingsData(actorRole: UserRole, actorId: string | null, mana
     }),
     getReportOptions({ role: actorRole, actorId: actorId ?? "", managedUnitId }),
     isUnitScopedActor ? Promise.resolve(null) : getEmailSettingsView(),
+    isUnitScopedActor ? Promise.resolve(null) : getArventoSettingsView(),
     actorRole === UserRole.ADMIN ? getRolePermissionMatrix() : Promise.resolve([]),
   ]);
 
@@ -261,6 +263,7 @@ async function getSettingsData(actorRole: UserRole, actorId: string | null, mana
     }),
     reportOptions,
     emailSettings,
+    arventoSettings,
     rolePermissionMatrix,
   };
 }
@@ -274,6 +277,7 @@ const tabs = [
   { id: "bulk-import", label: "İçe aktarma" },
   { id: "role-permissions", label: "Rol yetkileri" },
   { id: "app-settings", label: "Mail ayarları" },
+  { id: "integrations", label: "Entegrasyonlar" },
 ] as const;
 
 type SettingsTab = (typeof tabs)[number]["id"];
@@ -310,6 +314,10 @@ const tabDescriptions: Record<SettingsTab, { title: string; description: string 
   "app-settings": {
     title: "Mail ayarları",
     description: "Bildirim gönderim ayarlarını ve mail şablonlarını yönetin.",
+  },
+  integrations: {
+    title: "Entegrasyonlar",
+    description: "Harici servis bağlantılarını ve entegrasyon ayarlarını bu alandan yönetin.",
   },
 };
 
@@ -360,7 +368,7 @@ export default async function AdminDashboardPage({
     ...(canManageServiceTargetsTab ? (["service-targets"] as const) : []),
     ...(data.actorRole === UserRole.ADMIN ? (["bulk-import"] as const) : []),
     ...(data.actorRole === UserRole.ADMIN ? (["role-permissions"] as const) : []),
-    ...(canManageAppSettingsTab ? (["app-settings"] as const) : []),
+    ...(canManageAppSettingsTab ? (["app-settings", "integrations"] as const) : []),
   ];
   const activeTab: SettingsTab =
     requestedTab === "users" ||
@@ -370,7 +378,8 @@ export default async function AdminDashboardPage({
     requestedTab === "service-targets" ||
     requestedTab === "bulk-import" ||
     requestedTab === "role-permissions" ||
-    requestedTab === "app-settings"
+    requestedTab === "app-settings" ||
+    requestedTab === "integrations"
       ? (allowedTabs.includes(requestedTab) ? requestedTab : allowedTabs[0] ?? "service-targets")
       : allowedTabs[0] ?? "service-targets";
   const activeTabMeta = tabDescriptions[activeTab];
@@ -501,6 +510,12 @@ export default async function AdminDashboardPage({
             users={data.appSettingUsers}
             units={data.appSettingUnits}
           />
+        </MotionSection>
+      ) : null}
+
+      {activeTab === "integrations" && canManageAppSettingsTab && data.arventoSettings ? (
+        <MotionSection>
+          <IntegrationSettingsPanel arventoSettings={data.arventoSettings} />
         </MotionSection>
       ) : null}
     </MotionPage>

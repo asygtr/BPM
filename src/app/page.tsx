@@ -1,6 +1,5 @@
 import { ServiceTargetStatus, TicketAssignmentMode, TicketPriority, TicketStatus, TicketEventVisibility, UserRole, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { Badge } from "@/components/ui/badge";
 import { AdminQueuePanel, UnitManagerQueuePanel } from "@/components/tickets/admin-queue-panel";
 import { SignInPanel } from "@/components/auth/sign-in-panel";
 import { getCurrentUser } from "@/lib/auth";

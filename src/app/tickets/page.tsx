@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { formatIntakeEntries, humanizeToken } from "@/lib/ticket-display-utils";
+import { formatIntakeEntries } from "@/lib/ticket-display-utils";
 import { REQUESTER_VISIBLE_EVENT_TYPES } from "@/lib/app-constants";
 import { SignInPanel } from "@/components/auth/sign-in-panel";
 import { TicketListTable } from "@/components/tickets/ticket-list-table";

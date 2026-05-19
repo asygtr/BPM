@@ -2928,6 +2928,95 @@ export async function sendTestEmailAction(
   }
 }
 
+export async function saveArventoSettings(
+  _prevState: AdminActionState,
+  formData: FormData
+): Promise<AdminActionState> {
+  try {
+    await requireGlobalSettingsAccess();
+
+    const arventoEnabled = parseBoolean(formData.get("arventoEnabled"));
+    const arventoApiUrl = ((formData.get("arventoApiUrl") as string | null)?.trim() ?? "") || "https://ws.arvento.com/v1/report.asmx";
+    const arventoUsername = ((formData.get("arventoUsername") as string | null)?.trim() ?? "") || null;
+    const arventoPin1 = ((formData.get("arventoPin1") as string | null)?.trim() ?? "") || null;
+    const arventoPin2 = ((formData.get("arventoPin2") as string | null)?.trim() ?? "") || null;
+    const arventoLanguage = ((formData.get("arventoLanguage") as string | null)?.trim() ?? "") || "tr";
+
+    if (arventoEnabled) {
+      if (!arventoApiUrl) {
+        return { status: "error", message: "Arvento API URL zorunlu" };
+      }
+      if (!arventoUsername) {
+        return { status: "error", message: "Arvento kullanıcı adı zorunlu" };
+      }
+      if (!arventoPin1) {
+        return { status: "error", message: "Arvento PIN 1 zorunlu" };
+      }
+      if (!arventoPin2) {
+        return { status: "error", message: "Arvento PIN 2 zorunlu" };
+      }
+    }
+
+    await prisma.appSettings.upsert({
+      where: { key: GLOBAL_APP_SETTINGS_KEY },
+      create: {
+        key: GLOBAL_APP_SETTINGS_KEY,
+        arventoEnabled,
+        arventoApiUrl: arventoApiUrl || null,
+        arventoUsername,
+        arventoPin1,
+        arventoPin2,
+        arventoLanguage,
+      },
+      update: {
+        arventoEnabled,
+        arventoApiUrl: arventoApiUrl || null,
+        arventoUsername,
+        arventoPin1,
+        arventoPin2,
+        arventoLanguage,
+      },
+    });
+
+    revalidatePath("/admin");
+    return { status: "success", message: "Entegrasyon ayarları kaydedildi" };
+  } catch (error) {
+    console.error("Arvento settings save failed", error);
+    return { status: "error", message: "Arvento ayarları kaydedilemedi" };
+  }
+}
+
+export async function testArventoConnection(
+  _prevState: AdminActionState,
+  formData: FormData
+): Promise<AdminActionState> {
+  try {
+    await requireGlobalSettingsAccess();
+
+    const rawUrl = ((formData.get("arventoApiUrl") as string | null)?.trim() ?? "") || "https://ws.arvento.com/v1/report.asmx";
+    const url = new URL(rawUrl);
+    if (!url.searchParams.has("WSDL")) {
+      url.search = url.search ? `${url.search}&WSDL` : "WSDL";
+    }
+
+    const response = await fetch(url.toString(), { cache: "no-store" });
+    if (!response.ok) {
+      return { status: "error", message: `Arvento servisine bağlanılamıyor: ${response.status}` };
+    }
+
+    const body = await response.text();
+    if (!body.includes("wsdl:definitions") && !body.includes("<definitions")) {
+      return { status: "error", message: "Arvento servisi beklenen WSDL yanıtını vermedi" };
+    }
+
+    return { status: "success", message: "Arvento bağlantısı doğrulandı" };
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? error.message.slice(0, 220) : "Bilinmeyen hata";
+    console.error("Arvento connection test failed", error);
+    return { status: "error", message: `Arvento bağlantı testi başarısız: ${detail}` };
+  }
+}
+
 export async function resetEmailTemplatesAction(
   _prevState: AdminActionState,
   _formData: FormData
@@ -3010,3 +3099,4 @@ export async function resetEmailSettingsAction(
     return { status: "error", message: "Mail ayarları sıfırlanamadı" };
   }
 }
+

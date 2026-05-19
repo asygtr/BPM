@@ -210,6 +210,7 @@ function AnimatedValue({ value, className }: { value: number; className?: string
 
   React.useEffect(() => {
     if (prefersReducedMotion) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setDisplayValue(value);
       return;
     }

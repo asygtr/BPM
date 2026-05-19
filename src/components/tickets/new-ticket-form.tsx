@@ -271,7 +271,7 @@ export function NewTicketForm({
       setSelectedRequesterId(currentUser.id);
       router.push("/tickets");
     }
-  }, [currentUser.id, draftStorageKey, router, state.status]);
+  }, [currentUser.id, draftStorageKey, router, resetFlow, state.status]);
 
   React.useEffect(() => {
     if (typeof window === "undefined") {
@@ -362,7 +362,13 @@ export function NewTicketForm({
     return `${template.approvalLevels} seviye onay`;
   }
 
-  function resetFlow() {
+  const clearDraft = React.useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(draftStorageKey);
+    }
+  }, [draftStorageKey]);
+
+  const resetFlow = React.useCallback(() => {
     formRef.current?.reset();
     setSelectedRequesterId(currentUser.id);
     setRequestCategory(null);
@@ -375,7 +381,7 @@ export function NewTicketForm({
     setDocumentTab(null);
     setHasUnsavedChanges(false);
     clearDraft();
-  }
+  }, [currentUser.id, clearDraft]);
 
   function saveDraft() {
     if (typeof window === "undefined") {
@@ -415,12 +421,6 @@ export function NewTicketForm({
       }),
     );
     setHasUnsavedChanges(true);
-  }
-
-  function clearDraft() {
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(draftStorageKey);
-    }
   }
 
   function goBack() {

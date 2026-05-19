@@ -5,6 +5,7 @@ import Holidays from "date-holidays";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAuthSession } from "@/lib/auth-options";
+import { getArventoSettings, getArventoVehicleStatus } from "@/lib/arvento";
 import { FILE_UPLOAD } from "@/lib/app-constants";
 import { requestClassLabels } from "@/lib/workflow";
 import { buildApprovalChain, resolveEffectiveApprovalChain } from "@/lib/approval-chain";
@@ -73,6 +74,15 @@ const ticketMaterialSchema = z.object({
   category: z.nativeEnum(MaterialCategory, { message: "Malzeme kategorisi seçin." }),
   quantity: z.coerce.number().positive("Miktar sıfırdan büyük olmalı.").max(999999, "Miktar çok büyük."),
   unit: z.string().trim().min(1, "Birim zorunlu.").max(32, "Birim çok uzun."),
+  note: z.string().trim().max(500, "Açıklama çok uzun.").optional().or(z.literal("")),
+});
+
+const ticketVehicleUsageSchema = z.object({
+  vehicleUsed: z.string().optional(),
+  arventoNode: z.string().trim().optional().or(z.literal("")),
+  arventoVehicleLabel: z.string().trim().optional().or(z.literal("")),
+  entryAt: z.string().trim().optional().or(z.literal("")),
+  exitAt: z.string().trim().optional().or(z.literal("")),
   note: z.string().trim().max(500, "Açıklama çok uzun.").optional().or(z.literal("")),
 });
 
@@ -836,6 +846,13 @@ export async function addTicketMaterialAction(
   formData: FormData
 ): Promise<TicketActionState> {
   return addTicketMaterial(formData);
+}
+
+export async function saveTicketVehicleUsageAction(
+  _prevState: TicketActionState,
+  formData: FormData
+): Promise<TicketActionState> {
+  return saveTicketVehicleUsage(formData);
 }
 
 export async function deleteTicketMaterialAction(
@@ -2671,6 +2688,214 @@ async function addTicketMaterial(formData: FormData): Promise<TicketActionState>
   return {
     status: "success",
     message: "Malzeme kaydı eklendi.",
+  };
+}
+
+async function saveTicketVehicleUsage(formData: FormData): Promise<TicketActionState> {
+  const ticketId = (formData.get("ticketId") as string | null)?.trim() ?? "";
+  const parsed = ticketVehicleUsageSchema.safeParse({
+    vehicleUsed: formData.get("vehicleUsed"),
+    arventoNode: formData.get("arventoNode"),
+    arventoVehicleLabel: formData.get("arventoVehicleLabel"),
+    entryAt: formData.get("entryAt"),
+    exitAt: formData.get("exitAt"),
+    note: formData.get("note") || "",
+  });
+
+  if (!ticketId || !parsed.success) {
+    return {
+      status: "error",
+      message: parsed.success ? "Talep bilgisi eksik." : parsed.error.issues[0]?.message ?? "Araç kullanım bilgileri hatalı.",
+    };
+  }
+
+  const vehicleUsed = parsed.data.vehicleUsed === "true";
+  const arventoNode = parsed.data.arventoNode?.trim() || null;
+  const arventoVehicleLabel = parsed.data.arventoVehicleLabel?.trim() || null;
+  const entryAt = parsed.data.entryAt?.trim() ? new Date(parsed.data.entryAt) : null;
+  const exitAt = parsed.data.exitAt?.trim() ? new Date(parsed.data.exitAt) : null;
+  const usageDate = entryAt || exitAt || (vehicleUsed ? new Date() : null);
+
+  if (vehicleUsed && !arventoNode) {
+    return {
+      status: "error",
+      message: "Araç kullanıldıysa bir araç seçmelisiniz.",
+    };
+  }
+
+  if (vehicleUsed && (!entryAt || !exitAt)) {
+    return {
+      status: "error",
+      message: "Araç giriş ve çıkış saatlerini girin.",
+    };
+  }
+
+  if (parsed.data.entryAt?.trim() && (entryAt === null || isNaN(entryAt.getTime()))) {
+    return {
+      status: "error",
+      message: "Geçerli bir giriş saati girin.",
+    };
+  }
+
+  if (parsed.data.exitAt?.trim() && (exitAt === null || isNaN(exitAt.getTime()))) {
+    return {
+      status: "error",
+      message: "Geçerli bir çıkış saati girin.",
+    };
+  }
+
+  if (entryAt && exitAt && entryAt.getTime() >= exitAt.getTime()) {
+    return {
+      status: "error",
+      message: "Giriş saati teslim saatinden önce olmalıdır.",
+    };
+  }
+
+  let vehicleStatusLastSeenAt: Date | null = null;
+  if (vehicleUsed && arventoNode) {
+    const arventoSettings = await getArventoSettings();
+    if (!arventoSettings) {
+      return {
+        status: "error",
+        message: "Araç verisi doğrulaması yapılamıyor.",
+      };
+    }
+
+    const vehicleStatus = await getArventoVehicleStatus(arventoSettings, arventoNode);
+    if (!vehicleStatus) {
+      return {
+        status: "error",
+        message: "Seçilen aracın kayıtlı verisi alınamadı.",
+      };
+    }
+
+    if (vehicleStatus.lastSeenAt) {
+      const lastSeenAt = new Date(vehicleStatus.lastSeenAt);
+      if (!isNaN(lastSeenAt.getTime())) {
+        vehicleStatusLastSeenAt = lastSeenAt;
+        const toleranceMs = 15 * 60 * 1000;
+        if (exitAt && Math.abs(exitAt.getTime() - lastSeenAt.getTime()) > toleranceMs) {
+          return {
+            status: "error",
+            message:
+              "Girilen araç kullanım saatleri seçilen aracın verileriyle uyumsuz. Lütfen giriş/çıkış saatlerini 15 dakikalık sınır içinde tekrar kontrol edin.",
+          };
+        }
+        if (entryAt && entryAt.getTime() > lastSeenAt.getTime() + toleranceMs) {
+          return {
+            status: "error",
+            message:
+              "Girilen araç kullanım saatleri seçilen aracın verileriyle uyumsuz. Lütfen giriş/çıkış saatlerini 15 dakikalık sınır içinde tekrar kontrol edin.",
+          };
+        }
+      }
+    }
+  }
+
+  const session = await getAuthSession();
+  const actorId = session?.user?.id;
+
+  if (!actorId) {
+    return { status: "error", message: "Oturum bulunamadı." };
+  }
+
+  const [actor, ticket] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: actorId },
+      select: { id: true, fullName: true, role: true, isActive: true },
+    }),
+    prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: {
+        id: true,
+        ticketNo: true,
+        status: true,
+        assigneeId: true,
+        requesterId: true,
+        requester: { select: { fullName: true } },
+        targetUnit: { select: { managerId: true } },
+      },
+    }),
+  ]);
+
+  if (!actor || !actor.isActive) {
+    return { status: "error", message: "Bu işlem için yetkiniz yok." };
+  }
+
+  if (!ticket) {
+    return { status: "error", message: "Talep bulunamadı." };
+  }
+
+  const canManageVehicleUsage = actor.role === UserRole.DIRECTOR || ticket.assigneeId === actor.id;
+  if (!canManageVehicleUsage) {
+    return { status: "error", message: "Bu talep için araç kullanımını kaydetme yetkiniz yok." };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.ticketVehicleUsage.upsert({
+      where: { ticketId },
+      create: {
+        ticketId,
+        vehicleUsed,
+        arventoNode,
+        arventoVehicleLabel,
+        usageDate,
+        entryAt,
+        exitAt,
+        vehicleStatusLastSeenAt,
+        note: parsed.data.note || null,
+      },
+      update: {
+        vehicleUsed,
+        arventoNode,
+        arventoVehicleLabel,
+        usageDate,
+        entryAt,
+        exitAt,
+        vehicleStatusLastSeenAt,
+        note: parsed.data.note || null,
+      },
+    });
+
+    await tx.ticketEvent.create({
+      data: {
+        ticketId,
+        actorId: actor.id,
+        type: "TICKET_NOTE_ADDED",
+        eventKey: "vehicle.usage.updated",
+        decisionKey: "vehicle_usage_updated",
+        fromStatus: ticket.status,
+        toStatus: ticket.status,
+        note: vehicleUsed
+          ? `${arventoVehicleLabel ?? arventoNode} seçildi ve giriş/çıkış saatleri kaydedildi.`
+          : "Araç kullanım bilgisi kaydedildi.",
+        visibility: TicketEventVisibility.INTERNAL,
+      },
+    });
+
+    await createOperationalNotifications(tx, {
+      ticketId,
+      ticketNo: ticket.ticketNo,
+      requesterId: ticket.requesterId,
+      requesterName: ticket.requester.fullName,
+      managerId: ticket.targetUnit?.managerId ?? null,
+      actingUserName: actor.fullName ?? "Sistem",
+      assigneeId: ticket.assigneeId,
+      actionLabel: "araç kullanım bilgisi kaydetti",
+      requesterTitle: `${ticket.ticketNo} araç kullanım bilgisi güncellendi`,
+      requesterDescription: "Talebiniz için araç kullanım durumu güncellendi.",
+      managerTitle: `${ticket.ticketNo} araç kullanım bilgisi kaydedildi`,
+      managerDescription: `${ticket.ticketNo} numaralı talepte ${actor.fullName} araç kullanım bilgisi girdi.`,
+      assigneeTitle: `${ticket.ticketNo} araç kullanım bilgisi kaydedildi`,
+      assigneeDescription: `${ticket.ticketNo} numaralı talepte araç kullanım durumu güncellendi.`,
+    });
+  });
+
+  revalidateTicketPages();
+
+  return {
+    status: "success",
+    message: "Araç kullanım bilgisi kaydedildi.",
   };
 }
 

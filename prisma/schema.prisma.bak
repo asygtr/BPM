@@ -1,0 +1,1113 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  USER
+  MANAGER
+  UNIT_MANAGER
+  DIRECTOR
+  ADMIN
+}
+
+enum ApprovalRole {
+  UNIT_MANAGER
+  MANAGER
+  DIRECTOR
+}
+
+enum RequestClass {
+  INCIDENT
+  REQUEST
+  TASK
+}
+
+enum TicketStatus {
+  NEW
+  ON_APPROVAL
+  APPROVED
+  IN_PROGRESS
+  WAITING
+  RESOLVED
+  REJECTED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TicketAssignmentMode {
+  DIRECT
+  UNIT_QUEUE
+}
+
+enum LeaveType {
+  ANNUAL
+  SICK
+  EXCUSE
+  UNPAID
+  MATERNITY
+  PATERNITY
+  OTHER
+}
+
+enum LeaveDuration {
+  FULL_DAY
+  HALF_DAY
+}
+
+enum LeaveGateStatus {
+  PENDING
+  EXITED
+  CANCELLED
+}
+
+enum EmailAuthMode {
+  BASIC_SMTP
+  OFFICE365_OAUTH2
+}
+
+enum ProcessStepType {
+  APPROVAL
+  WORK
+  HR
+  GATE
+}
+
+enum ProcessStepStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  CANCELLED
+  SKIPPED
+}
+
+enum TicketTaskStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
+}
+
+enum TicketEventVisibility {
+  PUBLIC
+  INTERNAL
+  MANAGER
+}
+
+enum TicketRequestModel {
+  LEGACY
+  DYNAMIC
+}
+
+enum MaterialCategory {
+  CONSUMABLE
+  EQUIPMENT
+}
+
+enum TicketBusinessStatus {
+  OPEN
+  IN_DISCOVERY
+  IN_EXECUTION
+  WAITING_EXTERNAL
+  COMPLETED
+  CANCELLED
+}
+
+enum ManagedDocumentStatus {
+  DRAFT
+  READY
+  IN_PROCESS
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ManagedDocumentDepartment {
+  FINANCE
+  ACCOUNTING
+  HR
+  ADMINISTRATIVE
+  LEGAL
+  GENERAL
+}
+
+enum ManagedDocumentLetterheadType {
+  SYSTEM
+  CUSTOM_UPLOAD
+}
+
+enum TicketDocumentRelationType {
+  PRIMARY
+  ATTACHMENT
+  GENERATED
+}
+
+enum WorkflowDefinitionScopeType {
+  GLOBAL
+  UNIT
+  TEMPLATE
+}
+
+enum WorkflowVersionStatus {
+  DRAFT
+  PUBLISHED
+  RETIRED
+}
+
+enum WorkflowNodeType {
+  START
+  END
+  ASSESSMENT
+  RULE_GATE
+  TASK
+  APPROVAL
+  PARALLEL_GATEWAY
+  JOIN_GATEWAY
+}
+
+enum WorkflowTransitionType {
+  DEFAULT
+  CONDITIONAL
+  PARALLEL_SPLIT
+  PARALLEL_JOIN
+}
+
+enum ProcessInstanceStatus {
+  CREATED
+  RUNNING
+  WAITING
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+enum ProcessNodeInstanceStatus {
+  PENDING
+  READY
+  ACTIVE
+  COMPLETED
+  SKIPPED
+  CANCELLED
+  FAILED
+}
+
+enum AssessmentType {
+  DISCOVERY
+  TECHNICAL_REVIEW
+  SITE_SURVEY
+}
+
+enum AssessmentStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum AssessmentAnswerType {
+  BOOLEAN
+  TEXT
+  NUMBER
+  ENUM
+  JSON
+}
+
+enum WorkflowRuleStage {
+  DISCOVERY_TO_EXECUTION
+  TASK_ENRICHMENT
+  ASSIGNMENT
+}
+
+enum WorkflowRuleActionType {
+  CREATE_TASK
+  CREATE_PARALLEL_GROUP
+  SET_PROCESS_VARIABLE
+  ADD_DEPENDENCY
+  ROUTE_TO_WORKFLOW
+  REQUEST_APPROVAL
+}
+
+enum TaskDependencyType {
+  FINISH_TO_START
+  START_TO_START
+  FINISH_TO_FINISH
+  START_TO_FINISH
+}
+
+enum TaskBlockingState {
+  NONE
+  BLOCKED
+  READY
+}
+
+enum ServiceTargetMetric {
+  FIRST_RESPONSE
+  RESOLUTION
+}
+
+enum ServiceTargetStatus {
+  RUNNING
+  PAUSED
+  MET
+  BREACHED
+  CANCELLED
+}
+
+model Unit {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  managerId   String   @unique
+  managerApproverId String?
+  manager     User     @relation("UnitManager", fields: [managerId], references: [id])
+  managerApprover User? @relation("UnitManagerApprover", fields: [managerApproverId], references: [id], onDelete: SetNull)
+  members     User[]   @relation("UnitMembers")
+  targetTickets Ticket[]
+  hrSettingsFor AppSettings[] @relation("AppSettingsHrUnit")
+  operationTypes OperationType[]
+  serviceTargetPolicies ServiceTargetPolicy[]
+  createdAt   DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([managerApproverId])
+  @@map("units")
+}
+
+model User {
+  id              String          @id @default(uuid())
+  fullName        String
+  email           String          @unique
+  windowsUsername String?         @unique
+  passwordHash    String?
+  role            UserRole        @default(USER)
+  unitId          String?
+  supervisorId    String?
+  unit            Unit?            @relation("UnitMembers", fields: [unitId], references: [id])
+  supervisor      User?            @relation("UserHierarchy", fields: [supervisorId], references: [id])
+  directReports   User[]           @relation("UserHierarchy")
+  isActive        Boolean         @default(true)
+  approvalLines   UserApprovalLine[] @relation("UserApprovalLines")
+  approvalsAssigned UserApprovalLine[] @relation("UserApprovalsAssigned")
+  configuredManagerUnits Unit[]   @relation("UnitManagerApprover")
+  devices         Device[]
+  requestedTickets Ticket[]       @relation("RequestedTickets")
+  originallyRequestedTickets Ticket[] @relation("OriginalRequestedTickets")
+  assignedTickets Ticket[]        @relation("AssignedTickets")
+  targetTickets   Ticket[]        @relation("TargetTickets")
+  workflowTemplates IssueTemplate[] @relation("WorkflowDefaultAssignee")
+  approvedTickets Ticket[]        @relation("ApprovedTickets")
+  managedUnit     Unit?           @relation("UnitManager")
+  globalDirectorSettings AppSettings[] @relation("GlobalDirectorApprover")
+  fallbackAppSettings AppSettings[] @relation("AppSettingsFallbackAssignee")
+  comments        TicketComment[]
+  ticketEvents    TicketEvent[]   @relation("TicketEventActor")
+  processSteps    TicketProcessStep[] @relation("TicketProcessAssignee")
+  tasks           TicketTask[]    @relation("TicketTaskAssignee")
+  leaveGateEvents LeaveRequest[]
+  notifications   UserNotification[]
+  managedDocuments ManagedDocument[]
+  attachedDocumentLinks TicketDocumentLink[] @relation("TicketDocumentLinksAttachedBy")
+  ticketAttachments TicketAttachment[]      @relation("TicketAttachmentAddedBy")
+  ticketMaterials   TicketMaterial[]        @relation("TicketMaterialAddedBy")
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@map("users")
+}
+
+model UserApprovalLine {
+  id         String       @id @default(uuid())
+  userId     String
+  approverId String
+  role       ApprovalRole
+  sortOrder  Int          @default(0)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  user       User         @relation("UserApprovalLines", fields: [userId], references: [id], onDelete: Cascade)
+  approver   User         @relation("UserApprovalsAssigned", fields: [approverId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, role])
+  @@index([approverId, role])
+  @@map("user_approval_lines")
+}
+
+model RolePermission {
+  id            String   @id @default(uuid())
+  role          UserRole
+  permissionKey String
+  enabled       Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([role, permissionKey])
+  @@index([permissionKey, enabled])
+  @@map("role_permissions")
+}
+
+model Device {
+  id              String   @id @default(uuid())
+  name            String
+  assetTag        String?  @unique
+  operatingSystem String?
+  location        String?
+  ownerId         String
+  owner           User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  tickets         Ticket[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("devices")
+}
+
+model IssueGroup {
+  id          Int            @id @default(autoincrement())
+  key         String         @unique
+  name        String
+  description String?
+  sortOrder   Int            @default(0)
+  templates   IssueTemplate[]
+  tickets     Ticket[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@map("issue_groups")
+}
+
+model IssueTemplate {
+  id          Int         @id @default(autoincrement())
+  groupId     Int
+  slug        String      @unique
+  title       String
+  description String?
+  requestCategoryKey String?
+  serviceAreaKey String?
+  requestClass RequestClass @default(REQUEST)
+  requiresApproval Boolean @default(false)
+  approvalLevels Int @default(0)
+  defaultAssigneeId String?
+  defaultWorkflowDefinitionId String?
+  discoveryRequired Boolean @default(false)
+  intakeSchemaJson Json?
+  defaultAssignee User? @relation("WorkflowDefaultAssignee", fields: [defaultAssigneeId], references: [id], onDelete: SetNull)
+  defaultWorkflowDefinition WorkflowDefinition? @relation(fields: [defaultWorkflowDefinitionId], references: [id], onDelete: SetNull)
+  sortOrder   Int         @default(0)
+  group       IssueGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  approvalSteps IssueTemplateApprovalStep[]
+  tickets     Ticket[]
+  operationTypes OperationType[]
+  serviceTargetPolicies ServiceTargetPolicy[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@unique([groupId, title])
+  @@map("issue_templates")
+}
+
+model IssueTemplateApprovalStep {
+  id         String       @id @default(uuid())
+  templateId Int
+  role       ApprovalRole
+  sortOrder  Int          @default(0)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  template   IssueTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, role])
+  @@index([templateId, sortOrder])
+  @@map("issue_template_approval_steps")
+}
+
+model Ticket {
+  id              String          @id @default(uuid())
+  ticketNo        String          @unique
+  title           String
+  parentTicketId  String?
+  managedDocumentId String?
+  requesterId     String
+  requester       User            @relation("RequestedTickets", fields: [requesterId], references: [id], onDelete: Cascade)
+  originalRequesterId String?
+  originalRequester User?         @relation("OriginalRequestedTickets", fields: [originalRequesterId], references: [id], onDelete: SetNull)
+  assigneeId     String?
+  assignee       User?           @relation("AssignedTickets", fields: [assigneeId], references: [id])
+  targetAssigneeId String?
+  targetAssignee User? @relation("TargetTickets", fields: [targetAssigneeId], references: [id])
+  targetUnitId   String?
+  targetUnit     Unit?           @relation(fields: [targetUnitId], references: [id], onDelete: SetNull)
+  approvedById   String?
+  approvedBy     User?           @relation("ApprovedTickets", fields: [approvedById], references: [id])
+  approvedAt     DateTime?
+  deviceId        String?
+  device          Device?         @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  issueGroupId    Int
+  issueGroup      IssueGroup      @relation(fields: [issueGroupId], references: [id])
+  issueTemplateId Int?
+  issueTemplate   IssueTemplate?  @relation(fields: [issueTemplateId], references: [id], onDelete: SetNull)
+  customIssueText String?
+  description     String?
+  status          TicketStatus    @default(NEW)
+  priority        TicketPriority  @default(MEDIUM)
+  assignmentMode  TicketAssignmentMode @default(DIRECT)
+  source          String          @default("portal")
+  requestModel    TicketRequestModel @default(LEGACY)
+  businessStatus  TicketBusinessStatus?
+  activeProcessInstanceId String?
+  intakeDataJson  Json?
+  approvalLevelCurrent Int       @default(0)
+  approvalLevelRequired Int      @default(0)
+  currentStepKey   String?
+  currentStepLabel String?
+  currentTaskDueAt DateTime?
+  resolvedAt      DateTime?
+  comments        TicketComment[]
+  events          TicketEvent[]
+  notifications   UserNotification[]
+  processSteps    TicketProcessStep[]
+  tasks           TicketTask[]
+  processInstances ProcessInstance[]
+  assessments    Assessment[]
+  assets         Asset[]
+  attachments    TicketAttachment[]
+  materials      TicketMaterial[]
+  serviceTargets TicketServiceTarget[]
+  leaveRequest    LeaveRequest?
+  managedDocument ManagedDocument? @relation("ManagedDocumentTickets", fields: [managedDocumentId], references: [id], onDelete: SetNull)
+  processedManagedDocuments ManagedDocument[] @relation("ManagedDocumentProcessTicket")
+  documentLinks   TicketDocumentLink[]
+  parentTicket    Ticket?         @relation("TicketHierarchy", fields: [parentTicketId], references: [id], onDelete: SetNull)
+  childTickets    Ticket[]        @relation("TicketHierarchy")
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([status, assigneeId])
+  @@index([managedDocumentId, createdAt])
+  @@index([parentTicketId, status, createdAt])
+  @@index([requesterId, createdAt])
+  @@index([originalRequesterId, createdAt])
+  @@index([assigneeId, createdAt])
+  @@index([targetUnitId, status, createdAt])
+  @@index([issueTemplateId, status, createdAt])
+  @@index([priority, status, createdAt])
+  @@index([currentStepKey, status, currentTaskDueAt])
+  @@map("tickets")
+}
+
+model LeaveRequest {
+  id          String        @id @default(uuid())
+  ticketId    String        @unique
+  leaveType   LeaveType
+  startDate   DateTime
+  endDate     DateTime
+  duration    LeaveDuration @default(FULL_DAY)
+  totalDays   Decimal       @db.Decimal(5, 2)
+  gateStatus  LeaveGateStatus @default(PENDING)
+  gateExitedAt DateTime?
+  gateExitedById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  gateExitedBy User? @relation(fields: [gateExitedById], references: [id], onDelete: SetNull)
+
+  @@index([startDate, endDate])
+  @@index([gateStatus, startDate, endDate])
+  @@map("leave_requests")
+}
+
+model ManagedDocument {
+  id                    String                       @id @default(uuid())
+  documentNo            String                       @unique
+  createdById           String
+  createdBy             User                         @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  title                 String
+  templateKey           String
+  templateLabel         String
+  department            ManagedDocumentDepartment
+  status                ManagedDocumentStatus       @default(DRAFT)
+  letterheadType        ManagedDocumentLetterheadType @default(SYSTEM)
+  systemLetterheadKey   String?
+  customLetterheadName  String?
+  customLetterheadMimeType String?
+  customLetterheadBytes Bytes?
+  fieldSchemaJson       Json?
+  fieldValuesJson       Json?
+  tableSchemaJson       Json?
+  tableRowsJson         Json?
+  lastProcessedTicketId String?
+  lastProcessedTicket   Ticket?                     @relation("ManagedDocumentProcessTicket", fields: [lastProcessedTicketId], references: [id], onDelete: SetNull)
+  tickets               Ticket[]                    @relation("ManagedDocumentTickets")
+  ticketLinks           TicketDocumentLink[]
+  createdAt             DateTime                     @default(now())
+  updatedAt             DateTime                     @updatedAt
+
+  @@index([createdById, status, createdAt])
+  @@index([department, createdAt])
+  @@index([lastProcessedTicketId, updatedAt])
+  @@map("managed_documents")
+}
+
+model TicketDocumentLink {
+  id           String                     @id @default(uuid())
+  ticketId     String
+  documentId   String
+  relationType TicketDocumentRelationType @default(ATTACHMENT)
+  attachedById String?
+  note         String?
+  createdAt    DateTime                   @default(now())
+  updatedAt    DateTime                   @updatedAt
+
+  ticket       Ticket         @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  document     ManagedDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  attachedBy   User?          @relation("TicketDocumentLinksAttachedBy", fields: [attachedById], references: [id], onDelete: SetNull)
+
+  @@unique([ticketId, documentId])
+  @@index([documentId, relationType, createdAt])
+  @@index([ticketId, relationType, createdAt])
+  @@map("ticket_document_links")
+}
+
+model TicketComment {
+  id         String   @id @default(uuid())
+  ticketId   String
+  authorId   String
+  body       String
+  isInternal Boolean  @default(false)
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author     User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("ticket_comments")
+  @@index([ticketId, createdAt])
+}
+
+model TicketCounter {
+  key   String @id
+  value Int    @default(0)
+
+  @@map("ticket_counters")
+}
+
+model TicketEvent {
+  id         String      @id @default(uuid())
+  ticketId   String
+  actorId    String?
+  type       String
+  eventKey   String?
+  aggregateType String?
+  aggregateId String?
+  payloadJson Json?
+  correlationId String?
+  causationId String?
+  stepKey    String?
+  stepLabel  String?
+  decisionKey String?
+  isSystem   Boolean     @default(false)
+  visibility TicketEventVisibility @default(PUBLIC)
+  fromStatus TicketStatus?
+  toStatus   TicketStatus?
+  note       String?
+  createdAt  DateTime    @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actor  User?  @relation("TicketEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@index([type, createdAt])
+  @@map("ticket_events")
+}
+
+model UserNotification {
+  id          String   @id @default(uuid())
+  userId       String
+  ticketId     String?
+  title        String
+  description  String
+  href         String
+  readAt       DateTime?
+  createdAt    DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticket Ticket? @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@index([ticketId, createdAt])
+  @@map("user_notifications")
+}
+
+model TicketProcessStep {
+  id          String            @id @default(uuid())
+  ticketId    String
+  processInstanceId String?
+  processNodeInstanceId String?
+  stepKey     String
+  stepLabel   String
+  stepType    ProcessStepType
+  sortOrder   Int
+  assigneeId  String?
+  status      ProcessStepStatus @default(PENDING)
+  legacyMode  Boolean           @default(true)
+  dueAt       DateTime?
+  startedAt   DateTime?
+  completedAt DateTime?
+  note        String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  ticket      Ticket            @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  processInstance ProcessInstance? @relation(fields: [processInstanceId], references: [id], onDelete: SetNull)
+  processNodeInstance ProcessNodeInstance? @relation(fields: [processNodeInstanceId], references: [id], onDelete: SetNull)
+  assignee    User?             @relation("TicketProcessAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  task        TicketTask?
+
+  @@index([ticketId, sortOrder])
+  @@index([assigneeId, status, dueAt])
+  @@map("ticket_process_steps")
+}
+
+model TicketTask {
+  id            String           @id @default(uuid())
+  ticketId      String
+  processStepId String?          @unique
+  processInstanceId String?
+  processNodeInstanceId String?
+  stepKey       String
+  stepLabel     String
+  taskType      String?
+  taskCategory  String?
+  taskDataJson  Json?
+  outputJson    Json?
+  parentTaskId  String?
+  blockingState TaskBlockingState @default(NONE)
+  assigneeId    String?
+  status        TicketTaskStatus @default(OPEN)
+  dueAt         DateTime?
+  openedAt      DateTime         @default(now())
+  completedAt   DateTime?
+  resolutionNote String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  ticket       Ticket             @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  processStep  TicketProcessStep? @relation(fields: [processStepId], references: [id], onDelete: SetNull)
+  processInstance ProcessInstance? @relation(fields: [processInstanceId], references: [id], onDelete: SetNull)
+  processNodeInstance ProcessNodeInstance? @relation(fields: [processNodeInstanceId], references: [id], onDelete: SetNull)
+  parentTask   TicketTask?        @relation("TicketTaskHierarchy", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  childTasks   TicketTask[]       @relation("TicketTaskHierarchy")
+  predecessorDependencies TaskDependency[] @relation("TaskDependencyPredecessor")
+  successorDependencies TaskDependency[]   @relation("TaskDependencySuccessor")
+  assignee     User?              @relation("TicketTaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, status, dueAt])
+  @@index([assigneeId, status, dueAt])
+  @@map("ticket_tasks")
+}
+
+model OperationType {
+  id                String        @id @default(uuid())
+  code              String        @unique
+  label             String
+  description       String?
+  unitId            String?
+  requestClass      RequestClass?
+  issueTemplateId   Int?
+  allowedNextStatus TicketStatus
+  requiresNote      Boolean       @default(false)
+  isActive          Boolean       @default(true)
+  sortOrder         Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  unit          Unit?         @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  issueTemplate IssueTemplate? @relation(fields: [issueTemplateId], references: [id], onDelete: SetNull)
+
+  @@index([unitId, requestClass, issueTemplateId])
+  @@index([allowedNextStatus, isActive])
+  @@map("operation_types")
+}
+
+model ServiceTargetPolicy {
+  id              String              @id @default(uuid())
+  name            String
+  description     String?
+  unitId          String?
+  issueTemplateId Int?
+  requestClass    RequestClass?
+  priority        TicketPriority?
+  metric          ServiceTargetMetric
+  targetMinutes   Int
+  warningMinutes  Int?
+  pauseOnWaiting  Boolean             @default(true)
+  isActive        Boolean             @default(true)
+  sortOrder       Int                 @default(0)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  unit          Unit?          @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  issueTemplate IssueTemplate? @relation(fields: [issueTemplateId], references: [id], onDelete: SetNull)
+  ticketTargets TicketServiceTarget[]
+
+  @@index([isActive, metric, priority])
+  @@index([unitId, issueTemplateId, requestClass])
+  @@map("service_target_policies")
+}
+
+model TicketServiceTarget {
+  id                 String              @id @default(uuid())
+  ticketId           String
+  policyId           String?
+  metric             ServiceTargetMetric
+  status             ServiceTargetStatus @default(RUNNING)
+  targetMinutes      Int
+  warningAt          DateTime?
+  dueAt              DateTime
+  startedAt          DateTime            @default(now())
+  pausedAt           DateTime?
+  totalPausedMinutes Int                 @default(0)
+  metAt              DateTime?
+  breachedAt         DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  ticket Ticket               @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  policy ServiceTargetPolicy? @relation(fields: [policyId], references: [id], onDelete: SetNull)
+
+  @@unique([ticketId, metric])
+  @@index([status, dueAt])
+  @@index([policyId, status])
+  @@map("ticket_service_targets")
+}
+
+model AppSettings {
+  key                String        @id
+  directorApproverId String?
+  fallbackAssigneeId String?
+  hrUnitId           String?
+  emailEnabled       Boolean       @default(false)
+  emailAuthMode      EmailAuthMode @default(BASIC_SMTP)
+  mailFrom           String?
+  smtpHost           String?
+  smtpPort           Int           @default(587)
+  smtpSecure         Boolean       @default(false)
+  smtpUsername       String?
+  smtpPassword       String?
+  oauthTenantId      String?
+  oauthClientId      String?
+  oauthClientSecret  String?
+  oauthSenderEmail   String?
+  assigneeSubjectTemplate  String?
+  assigneeHtmlTemplate     String?
+  requesterSubjectTemplate String?
+  requesterHtmlTemplate    String?
+  activityRequesterSubjectTemplate String?
+  activityRequesterHtmlTemplate    String?
+  activityAssigneeSubjectTemplate  String?
+  activityAssigneeHtmlTemplate     String?
+  requestCategoriesJson    String?
+  serviceAreasJson         String?
+  uiLabelsJson             String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  directorApprover   User?         @relation("GlobalDirectorApprover", fields: [directorApproverId], references: [id], onDelete: SetNull)
+  fallbackAssignee   User?         @relation("AppSettingsFallbackAssignee", fields: [fallbackAssigneeId], references: [id], onDelete: SetNull)
+  hrUnit             Unit?         @relation("AppSettingsHrUnit", fields: [hrUnitId], references: [id], onDelete: SetNull)
+
+  @@index([directorApproverId])
+  @@index([fallbackAssigneeId])
+  @@index([hrUnitId])
+  @@map("app_settings")
+}
+
+model WorkflowDefinition {
+  id          String                      @id @default(uuid())
+  code        String                      @unique
+  name        String
+  description String?
+  scopeType   WorkflowDefinitionScopeType @default(GLOBAL)
+  scopeRef    String?
+  isActive    Boolean                     @default(true)
+  createdAt   DateTime                    @default(now())
+  updatedAt   DateTime                    @updatedAt
+
+  templates   IssueTemplate[]
+  versions    WorkflowVersion[]
+
+  @@index([scopeType, scopeRef, isActive])
+  @@map("workflow_definitions")
+}
+
+model WorkflowPreset {
+  id             String   @id @default(uuid())
+  key            String   @unique
+  name           String
+  description    String?
+  intakeSchemaJson Json?
+  workflowSchemaJson Json?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([isActive, createdAt])
+  @@map("workflow_presets")
+}
+
+model WorkflowVersion {
+  id                   String                @id @default(uuid())
+  workflowDefinitionId String
+  versionNo            Int
+  status               WorkflowVersionStatus @default(DRAFT)
+  schemaJson           Json?
+  publishedAt          DateTime?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  workflowDefinition WorkflowDefinition  @relation(fields: [workflowDefinitionId], references: [id], onDelete: Cascade)
+  nodes              WorkflowNode[]
+  transitions        WorkflowTransition[]
+  processInstances   ProcessInstance[]
+  rules              WorkflowRule[]
+
+  @@unique([workflowDefinitionId, versionNo])
+  @@index([workflowDefinitionId, status])
+  @@map("workflow_versions")
+}
+
+model WorkflowNode {
+  id                String           @id @default(uuid())
+  workflowVersionId String
+  nodeKey           String
+  nodeType          WorkflowNodeType
+  name              String
+  lane              String?
+  sortHint          Int              @default(0)
+  configJson        Json?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  workflowVersion WorkflowVersion     @relation(fields: [workflowVersionId], references: [id], onDelete: Cascade)
+  nodeInstances   ProcessNodeInstance[]
+  outgoingTransitions WorkflowTransition[] @relation("WorkflowTransitionFrom")
+  incomingTransitions WorkflowTransition[] @relation("WorkflowTransitionTo")
+
+  @@unique([workflowVersionId, nodeKey])
+  @@index([workflowVersionId, nodeType, sortHint])
+  @@map("workflow_nodes")
+}
+
+model WorkflowTransition {
+  id                String                 @id @default(uuid())
+  workflowVersionId String
+  fromNodeId        String
+  toNodeId          String
+  transitionType    WorkflowTransitionType @default(DEFAULT)
+  conditionExpr     String?
+  priority          Int                    @default(0)
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  workflowVersion WorkflowVersion @relation(fields: [workflowVersionId], references: [id], onDelete: Cascade)
+  fromNode        WorkflowNode    @relation("WorkflowTransitionFrom", fields: [fromNodeId], references: [id], onDelete: Cascade)
+  toNode          WorkflowNode    @relation("WorkflowTransitionTo", fields: [toNodeId], references: [id], onDelete: Cascade)
+
+  @@index([workflowVersionId, priority])
+  @@index([fromNodeId])
+  @@index([toNodeId])
+  @@map("workflow_transitions")
+}
+
+model ProcessInstance {
+  id                String                @id @default(uuid())
+  ticketId          String
+  workflowVersionId String?
+  status            ProcessInstanceStatus @default(CREATED)
+  currentPhase      String?
+  contextJson       Json?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  ticket          Ticket               @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  workflowVersion WorkflowVersion?     @relation(fields: [workflowVersionId], references: [id], onDelete: SetNull)
+  nodeInstances   ProcessNodeInstance[]
+  processSteps    TicketProcessStep[]
+  tasks           TicketTask[]
+  assessments     Assessment[]
+
+  @@index([ticketId, status, createdAt])
+  @@index([workflowVersionId, status])
+  @@map("process_instances")
+}
+
+model ProcessNodeInstance {
+  id                String                    @id @default(uuid())
+  processInstanceId String
+  workflowNodeId    String?
+  nodeKey           String
+  nodeType          WorkflowNodeType
+  status            ProcessNodeInstanceStatus @default(PENDING)
+  assigneeId        String?
+  inputJson         Json?
+  outputJson        Json?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+
+  processInstance ProcessInstance    @relation(fields: [processInstanceId], references: [id], onDelete: Cascade)
+  workflowNode    WorkflowNode?      @relation(fields: [workflowNodeId], references: [id], onDelete: SetNull)
+  processSteps    TicketProcessStep[]
+  tasks           TicketTask[]
+
+  @@index([processInstanceId, status, createdAt])
+  @@index([workflowNodeId, status])
+  @@map("process_node_instances")
+}
+
+model Assessment {
+  id                String           @id @default(uuid())
+  ticketId          String
+  processInstanceId String?
+  assessmentKey     String
+  title             String
+  assessmentType    AssessmentType   @default(DISCOVERY)
+  status            AssessmentStatus @default(PENDING)
+  ownerUnitId       String?
+  ownerUserId       String?
+  configJson        Json?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  ticket          Ticket           @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  processInstance ProcessInstance? @relation(fields: [processInstanceId], references: [id], onDelete: SetNull)
+  answers         AssessmentAnswer[]
+
+  @@index([ticketId, status, createdAt])
+  @@index([processInstanceId, status])
+  @@map("assessments")
+}
+
+model AssessmentAnswer {
+  id           String               @id @default(uuid())
+  assessmentId String
+  questionKey  String
+  answerType   AssessmentAnswerType
+  valueBoolean Boolean?
+  valueText    String?
+  valueNumber  Decimal?             @db.Decimal(18, 4)
+  valueJson    Json?
+  answeredById String?
+  answeredAt   DateTime?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@unique([assessmentId, questionKey])
+  @@index([assessmentId, questionKey])
+  @@map("assessment_answers")
+}
+
+model WorkflowRule {
+  id                String                 @id @default(uuid())
+  workflowVersionId String
+  ruleKey           String
+  name              String
+  stage             WorkflowRuleStage
+  priority          Int                    @default(0)
+  conditionExpr     String
+  actionType        WorkflowRuleActionType
+  actionPayloadJson Json?
+  isActive          Boolean                @default(true)
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  workflowVersion WorkflowVersion @relation(fields: [workflowVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([workflowVersionId, ruleKey])
+  @@index([workflowVersionId, stage, isActive, priority])
+  @@map("workflow_rules")
+}
+
+model TaskDependency {
+  id                String             @id @default(uuid())
+  predecessorTaskId String
+  successorTaskId   String
+  dependencyType    TaskDependencyType @default(FINISH_TO_START)
+  conditionJson     Json?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  predecessorTask TicketTask @relation("TaskDependencyPredecessor", fields: [predecessorTaskId], references: [id], onDelete: Cascade)
+  successorTask   TicketTask @relation("TaskDependencySuccessor", fields: [successorTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([predecessorTaskId, successorTaskId])
+  @@index([successorTaskId])
+  @@map("task_dependencies")
+}
+
+model Asset {
+  id         String   @id @default(uuid())
+  ticketId    String
+  assetType   String
+  name        String
+  specJson    Json?
+  status      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, assetType])
+  @@map("assets")
+}
+
+model TicketAttachment {
+  id         String   @id @default(uuid())
+  ticketId   String
+  addedById  String
+  name       String
+  mimeType   String
+  sizeBytes  Int
+  fileBytes  Bytes
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  ticket  Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  addedBy User   @relation("TicketAttachmentAddedBy", fields: [addedById], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@index([addedById, createdAt])
+  @@map("ticket_attachments")
+}
+
+model TicketMaterial {
+  id         String           @id @default(uuid())
+  ticketId   String
+  addedById  String
+  name       String
+  category   MaterialCategory
+  quantity   Decimal          @db.Decimal(10, 2)
+  unit       String
+  note       String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  ticket  Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  addedBy User   @relation("TicketMaterialAddedBy", fields: [addedById], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, category, createdAt])
+  @@index([addedById, createdAt])
+  @@map("ticket_materials")
+}

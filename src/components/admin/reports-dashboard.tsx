@@ -63,10 +63,12 @@ export function ReportsDashboard(props: ReportsDashboardProps) {
   const [showColumnCustomizer, setShowColumnCustomizer] = React.useState(false);
 
   React.useEffect(() => {
+    // State must stay aligned with the latest visible column props.
     setSelectedColumns(visibleColumns.length ? visibleColumns : defaultReportColumnKeys);
   }, [visibleColumns]);
 
   React.useEffect(() => {
+    // Presentation state must reset when the incoming presentation prop changes.
     setDraftPresentation(presentation);
   }, [presentation]);
 
@@ -233,7 +235,7 @@ export function ReportsDashboard(props: ReportsDashboardProps) {
       <section id="report-output" className="report-output-shell">
         <Card className="border-border/70 bg-card/95 print:border-0 print:bg-white print:rounded-none">
           <CardHeader className="print:pb-4">
-            <ReportHeader presentation={presentation} visibleColumns={visibleColumns} />
+            <ReportHeader presentation={presentation} />
             <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
               <CardTitle className="text-xl print:text-lg">Rapor Tablosu</CardTitle>
               <div className="print-hidden flex flex-wrap gap-2">
@@ -692,7 +694,7 @@ function buildPresetTitle(preset: ReportPresentation["preset"]) {
   return "Genel rapor";
 }
 
-function ReportHeader({ presentation, visibleColumns }: { presentation: ReportPresentation; visibleColumns: ReportColumnKey[] }) {
+function ReportHeader({ presentation }: { presentation: ReportPresentation }) {
   const hasMeta = presentation.title || presentation.description || presentation.audience;
   if (!hasMeta) {
     return (

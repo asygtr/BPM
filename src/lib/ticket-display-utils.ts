@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { APP_LOCALE, BOOLEAN_DISPLAY, DATE_FORMAT_OPTIONS } from "@/lib/app-constants";
+import { APP_LOCALE, BOOLEAN_DISPLAY } from "@/lib/app-constants";
 
 /**
  * Formats intake schema entries for display purposes.

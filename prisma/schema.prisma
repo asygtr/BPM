@@ -478,6 +478,7 @@ model Ticket {
   assets         Asset[]
   attachments    TicketAttachment[]
   materials      TicketMaterial[]
+  vehicleUsage   TicketVehicleUsage?
   serviceTargets TicketServiceTarget[]
   leaveRequest    LeaveRequest?
   managedDocument ManagedDocument? @relation("ManagedDocumentTickets", fields: [managedDocumentId], references: [id], onDelete: SetNull)
@@ -815,6 +816,12 @@ model AppSettings {
   requestCategoriesJson    String?
   serviceAreasJson         String?
   uiLabelsJson             String?
+  arventoEnabled           Boolean   @default(false)
+  arventoApiUrl            String?
+  arventoUsername          String?
+  arventoPin1              String?
+  arventoPin2              String?
+  arventoLanguage          String?   @default("tr")
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
   directorApprover   User?         @relation("GlobalDirectorApprover", fields: [directorApproverId], references: [id], onDelete: SetNull)
@@ -1110,4 +1117,23 @@ model TicketMaterial {
   @@index([ticketId, category, createdAt])
   @@index([addedById, createdAt])
   @@map("ticket_materials")
+}
+
+model TicketVehicleUsage {
+  id                    String   @id @default(uuid())
+  ticketId              String   @unique
+  vehicleUsed           Boolean  @default(false)
+  arventoNode           String?
+  arventoVehicleLabel   String?
+  usageDate             DateTime?
+  entryAt               DateTime?
+  exitAt                DateTime?
+  vehicleStatusLastSeenAt DateTime?
+  note                  String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@map("ticket_vehicle_usage")
 }
