@@ -449,7 +449,6 @@ export default async function AdminDashboardPage({
             canCreateUnits={data.actorRole === UserRole.ADMIN}
             canDeleteUnits={data.actorRole === UserRole.ADMIN}
             canManageLeadershipAssignments={data.actorRole === UserRole.ADMIN || data.actorRole === UserRole.DIRECTOR}
-            canManageAllUnits={data.actorRole !== UserRole.UNIT_MANAGER && data.actorRole !== UserRole.MANAGER}
           />
         </MotionSection>
       ) : null}

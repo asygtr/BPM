@@ -209,19 +209,6 @@ export function NewTicketForm({
     ? (availableRequestCategories.find((entry) => entry.key === requestCategory)?.label ?? requestCategory)
     : null;
 
-  const embeddedStepActions = embedded && isFlowActive ? (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" variant="outline" onClick={goBack} className="gap-2">
-        <ArrowLeft className="h-4 w-4" />
-        Geri
-      </Button>
-      <Button type="button" variant="ghost" onClick={resetFlow} className="gap-2">
-        <RotateCcw className="h-4 w-4" />
-        Temizle
-      </Button>
-    </div>
-  ) : undefined;
-
   const recomputeDirtyState = React.useCallback(() => {
     const hasStructuredChanges =
       Boolean(requestCategory || serviceAreaId || groupId || templateId || targetUnitId || targetAssigneeId) ||
@@ -257,21 +244,6 @@ export function NewTicketForm({
   React.useEffect(() => {
     recomputeDirtyState();
   }, [recomputeDirtyState]);
-
-  React.useEffect(() => {
-    if (state.status === "success") {
-      startTransition(() => {
-        setHasUnsavedChanges(false);
-      });
-      if (typeof window !== "undefined") {
-        window.localStorage.removeItem(draftStorageKey);
-      }
-      formRef.current?.reset();
-      resetFlow();
-      setSelectedRequesterId(currentUser.id);
-      router.push("/tickets");
-    }
-  }, [currentUser.id, draftStorageKey, router, resetFlow, state.status]);
 
   React.useEffect(() => {
     if (typeof window === "undefined") {
@@ -382,6 +354,34 @@ export function NewTicketForm({
     setHasUnsavedChanges(false);
     clearDraft();
   }, [currentUser.id, clearDraft]);
+
+  const embeddedStepActions = embedded && isFlowActive ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button type="button" variant="outline" onClick={goBack} className="gap-2">
+        <ArrowLeft className="h-4 w-4" />
+        Geri
+      </Button>
+      <Button type="button" variant="ghost" onClick={resetFlow} className="gap-2">
+        <RotateCcw className="h-4 w-4" />
+        Temizle
+      </Button>
+    </div>
+  ) : undefined;
+
+  React.useEffect(() => {
+    if (state.status === "success") {
+      startTransition(() => {
+        setHasUnsavedChanges(false);
+      });
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(draftStorageKey);
+      }
+      formRef.current?.reset();
+      resetFlow();
+      setSelectedRequesterId(currentUser.id);
+      router.push("/tickets");
+    }
+  }, [currentUser.id, draftStorageKey, router, resetFlow, state.status]);
 
   function saveDraft() {
     if (typeof window === "undefined") {

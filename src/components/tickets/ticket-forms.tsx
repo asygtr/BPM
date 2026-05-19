@@ -960,8 +960,10 @@ export function TicketUpdateForm({
 
 export function RequesterTicketActions({
   ticketId,
+  canReopen,
 }: {
   ticketId: string;
+  canReopen?: boolean;
 }) {
   return (
     <Card className="border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
