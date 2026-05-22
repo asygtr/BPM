@@ -33,7 +33,7 @@ export default async function RequestPage({
 
   return (
     <MotionPage>
-      <PageShell size="form">
+      <PageShell size="wide">
         <MotionSection>
           <SectionCard className="p-4 md:p-6">
             <NewTicketForm

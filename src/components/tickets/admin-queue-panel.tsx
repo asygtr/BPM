@@ -512,13 +512,12 @@ function TicketDetailPanel({
   return (
     <MotionGroup className="space-y-4">
       <div className="flex items-center gap-3 pt-1">
-        <Link
-          href={basePath}
-          className="focus-ring motion-chip inline-flex h-10 items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[hsl(var(--border-subtle))] bg-[hsl(var(--surface-1))] px-4 py-2 text-sm font-medium text-foreground shadow-[var(--shadow-xs)] transition-[background-color,border-color,color,box-shadow,transform] duration-[var(--motion-fast)] ease-[var(--ease-standard)] hover:border-[hsl(var(--border-strong))] hover:bg-[hsl(var(--surface-hover))] hover:shadow-[var(--shadow-sm)] active:scale-[0.985]"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Kayıt listesine dön
-        </Link>
+        <Button asChild variant="outline">
+          <Link href={basePath}>
+            <ArrowLeft className="h-4 w-4" />
+            Kayıt listesine dön
+          </Link>
+        </Button>
       </div>
 
       <MotionItem className="surface-1 rounded-[var(--radius-xl)] p-6">

@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { AssessmentAnswerType, AssessmentStatus, MaterialCategory, TicketStatus } from "@prisma/client";
-import { CheckCircle, XCircle } from "lucide-react";
+import { CheckCircle, PlusCircle, XCircle } from "lucide-react";
 import {
   addTicketUpdateAction,
   addTicketUpdateFormAction,
@@ -105,7 +105,7 @@ export function TicketApprovalForm({ ticketId }: { ticketId: string }) {
           <p className="text-sm font-medium text-foreground">Talebi onayla</p>
           <p className="mt-1 text-sm text-muted-foreground">Kayıt bir sonraki aşamaya geçsin.</p>
           <div className="mt-4 flex justify-end">
-            <Button type="submit" className="gap-2">
+            <Button type="submit" variant="success" className="gap-2">
               <CheckCircle className="h-4 w-4" />
               Onayla
             </Button>
@@ -126,7 +126,7 @@ export function TicketApprovalForm({ ticketId }: { ticketId: string }) {
             className="w-full"
           />
           <div className="flex justify-end">
-            <Button variant="outline" type="submit" className="gap-2 text-rose-600 hover:text-rose-600">
+            <Button variant="destructive" type="submit" className="gap-2">
               <XCircle className="h-4 w-4" />
               Reddet
             </Button>
@@ -401,7 +401,8 @@ export function TicketUnitDelegationForm({
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle className="text-lg">Alt talep yönetimi</CardTitle>
-          <Button type="button" onClick={() => setBuilderOpen((current) => !current)}>
+          <Button type="button" variant="soft" size="sm" className="gap-2" onClick={() => setBuilderOpen((current) => !current)}>
+            {builderOpen ? <XCircle className="h-4 w-4" /> : <PlusCircle className="h-4 w-4" />}
             {builderOpen ? "İptal et" : "Alt talep oluştur"}
           </Button>
         </div>
@@ -451,7 +452,7 @@ export function TicketUnitDelegationForm({
               </div>
             </div>
             <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" onClick={handleSaveDraft}>
+              <Button type="button" variant="outline" size="sm" onClick={handleSaveDraft}>
                 Kaydet
               </Button>
             </div>
@@ -492,7 +493,7 @@ export function TicketUnitDelegationForm({
           </div>
 
           <div className="flex justify-end">
-            <Button type="submit" disabled={entries.length === 0}>Alt talepleri gönder</Button>
+            <Button type="submit" variant="success" disabled={entries.length === 0}>Alt talepleri gönder</Button>
           </div>
           <FormStateMessage state={state} />
         </form>
@@ -575,7 +576,7 @@ function TicketWorklogComposer({
             <input type="hidden" name="nextStatus" value="WAITING" />
             <input type="hidden" name="operationType" value={operationType} />
             <input type="hidden" name="actionNote" value={actionNote} />
-            <Button type="submit" variant="outline">
+            <Button type="submit" variant="secondary">
               Beklemeye al
             </Button>
           </form>
@@ -601,7 +602,7 @@ function TicketWorklogComposer({
             <input type="hidden" name="actionNote" value={actionNote} />
             <Button
               type="submit"
-              className="border-emerald-300 bg-emerald-200 text-emerald-950 hover:bg-emerald-300 dark:border-emerald-700/15 dark:bg-emerald-700 dark:text-white dark:hover:bg-emerald-800"
+              variant="success"
               disabled={!canSubmitResolve}
             >
               Çözümü tamamlandı olarak işaretle

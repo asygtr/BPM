@@ -21,9 +21,9 @@ EN: Run this command from the repository root:
 docker compose up --build
 ```
 
-TR: `docker-compose.yml` dosyasi `iticket-app` klasorunun bir ust seviyesindedir. Yani komut `ITTICKET/` kokunden calismalidir, `iticket-app/` icinden degil.
+TR: `docker-compose.yml` dosyasi dogrudan bu deponun kokundedir. GitHub'dan klonlanan klasorun icinde bu komutu calistirin.
 
-EN: The `docker-compose.yml` file lives one level above `iticket-app`. Run the command from the `ITTICKET/` repository root, not from inside `iticket-app/`.
+EN: The `docker-compose.yml` file lives directly in this repository root. Run the command inside the cloned GitHub repository folder.
 
 ## Servisler / Services
 
@@ -66,7 +66,7 @@ EN: In other words, the Docker container prepares the Prisma client, applies the
 
 ## Docker Icin Gerekli Dosyalar / Docker Files
 
-- Compose file: `../docker-compose.yml`
+- Compose file: `./docker-compose.yml`
 - App Dockerfile: `./Dockerfile`
 - Docker env file: `./.env.docker`
 

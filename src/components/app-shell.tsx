@@ -33,16 +33,17 @@ type ConfirmationRequest = {
 const AppShellContext = React.createContext<AppShellContextValue | null>(null);
 
 export function AppShellProvider({ children }: { children: React.ReactNode }) {
-  const [collapsed, setCollapsed] = React.useState(() => {
-    if (typeof window === "undefined") {
-      return false;
-    }
-
-    return window.localStorage.getItem(APP_SHELL_COLLAPSED_KEY) === "true";
-  });
+  const [collapsed, setCollapsed] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [navigationGuard, setNavigationGuard] = React.useState<NavigationGuard | null>(null);
   const [pendingConfirmation, setPendingConfirmation] = React.useState<ConfirmationRequest | null>(null);
+
+  React.useEffect(() => {
+    const storedCollapsed = window.localStorage.getItem(APP_SHELL_COLLAPSED_KEY);
+    if (storedCollapsed === "true" || storedCollapsed === "false") {
+      setCollapsed(storedCollapsed === "true");
+    }
+  }, []);
 
   React.useEffect(() => {
     window.localStorage.setItem(APP_SHELL_COLLAPSED_KEY, String(collapsed));

@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { HelpHint } from "@/components/ui/help-hint";
+import { MotionCard, MotionGroup, MotionItem } from "@/components/motion-system";
 import { cn } from "@/lib/utils";
 
 type PageShellProps = {
@@ -72,23 +73,23 @@ export function PageHeader({
       ) : null}
 
       <div className="page-header-topbar">
-        <div className="min-w-0 flex-1 space-y-2">
+        <MotionItem className="min-w-0 flex-1 space-y-2">
           {eyebrow ? <p className="page-eyebrow">{eyebrow}</p> : null}
           <div className="flex items-center gap-3">
             <h1 className="page-title">{title}</h1>
             {helpText ? <HelpHint label={helpText} side="right" /> : null}
           </div>
           {description ? <p className="page-description">{description}</p> : null}
-        </div>
-        {actions ? <div className="flex items-center gap-3">{actions}</div> : null}
+        </MotionItem>
+        {actions ? <MotionItem className="flex items-center gap-3">{actions}</MotionItem> : null}
       </div>
 
       {stats?.length ? (
-        <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-4">
+        <MotionGroup className="grid gap-4 md:grid-cols-3 xl:grid-cols-4">
           {stats.map((stat) => (
             <MetricCard key={stat.label} label={stat.label} value={stat.value} />
           ))}
-        </div>
+        </MotionGroup>
       ) : null}
     </section>
   );
@@ -114,9 +115,11 @@ export function MetricCard({
   className?: string;
 }) {
   return (
-    <Card className={cn("metric-card", className)}>
-      <p className="metric-label">{label}</p>
-      <p className="metric-value">{value}</p>
-    </Card>
+    <MotionCard className="h-full">
+      <Card className={cn("metric-card modern-surface h-full", className)}>
+        <p className="metric-label">{label}</p>
+        <p className="metric-value">{value}</p>
+      </Card>
+    </MotionCard>
   );
 }

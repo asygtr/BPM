@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { startTransition, useActionState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ApprovalRole, LeaveDuration, LeaveType, RequestClass, TicketPriority } from "@prisma/client";
 import { AlertTriangle, ArrowLeft, Banknote, BriefcaseBusiness, Building2, Check, ChevronRight, ClipboardList, FileText, PackageCheck, PlusCircle, RotateCcw, Settings2, UserRoundPlus, Wrench } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -124,6 +124,7 @@ export function NewTicketForm({
   const { labels } = useUiConfig();
   const { setNavigationGuard } = useAppShell();
   const router = useRouter();
+  const prefersReducedMotion = useReducedMotion();
   const formRef = React.useRef<HTMLFormElement>(null);
   const scrollPanelRef = React.useRef<HTMLDivElement>(null);
   const [state, formAction, isPending] = useActionState(createTicketAction, initialTicketActionState);
@@ -208,6 +209,10 @@ export function NewTicketForm({
   const selectedCategoryLabel = requestCategory
     ? (availableRequestCategories.find((entry) => entry.key === requestCategory)?.label ?? requestCategory)
     : null;
+  const stepTransition = React.useMemo(
+    () => (prefersReducedMotion ? { duration: 0 } : { duration: 0.28, ease: [0.22, 0.72, 0, 1] as const }),
+    [prefersReducedMotion],
+  );
 
   const recomputeDirtyState = React.useCallback(() => {
     const hasStructuredChanges =
@@ -485,7 +490,7 @@ export function NewTicketForm({
       ref={formRef}
       action={formAction}
       encType="multipart/form-data"
-      className="grid gap-5 lg:h-[calc(100vh-10.25rem)] lg:grid-cols-[minmax(0,1.2fr)_320px] xl:grid-cols-[minmax(0,1.35fr)_360px]"
+      className="premium-grid grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_380px] xl:grid-cols-[minmax(0,1.55fr)_420px]"
       onInputCapture={() => recomputeDirtyState()}
       onChangeCapture={() => recomputeDirtyState()}
     >
@@ -495,17 +500,17 @@ export function NewTicketForm({
       <input type="hidden" name="targetAssigneeId" value={targetAssigneeId} />
 
 
-      <div className="order-2 lg:order-1 lg:min-h-0">
-        <div className="space-y-5 lg:flex lg:h-full lg:flex-col lg:overflow-hidden">
-          <div ref={scrollPanelRef} className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-2">
+      <div className="order-2 lg:order-1 lg:min-h-0 lg:min-w-0">
+        <div className="space-y-5 lg:min-w-0">
+          <div ref={scrollPanelRef} className="lg:min-w-0 lg:pr-2">
             <AnimatePresence mode="wait" initial={false}>
           {!requestCategory ? (
             <motion.section
               key="request-category"
-              initial={{ opacity: 0, y: 10, scale: 0.98 }}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.985 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.985 }}
-              transition={{ duration: 0.24 }}
+              exit={prefersReducedMotion ? undefined : { opacity: 0, y: -10, scale: 0.99 }}
+              transition={stepTransition}
               className="space-y-4"
             >
               <StepTitle
@@ -514,7 +519,7 @@ export function NewTicketForm({
                 helpText="Arıza için sorun kaydı, satın alım için ihtiyaç kaydı, izin için başvuru, görev için operasyon işi veya evrak işlemi başlatın."
                 actions={embeddedStepActions}
               />
-              <div className="grid gap-3 lg:grid-cols-2">
+              <div className="grid gap-3 lg:grid-cols-3">
                 {availableRequestCategories.map((category) => {
                   const entry = category.key;
                   const isActive = entry === requestCategory;
@@ -999,8 +1004,14 @@ export function NewTicketForm({
         </div>
       </div>
 
-      <aside className="order-1 lg:order-2 lg:h-full lg:min-h-0">
-        <div className="hero-panel sticky top-24 space-y-5 rounded-[32px] p-5 md:p-6 lg:flex lg:h-full lg:flex-col">
+      <aside className="order-1 lg:order-2 lg:min-h-0 lg:min-w-0 lg:self-start">
+        <div className="sticky top-24 w-full">
+        <motion.div
+          initial={prefersReducedMotion ? false : { opacity: 0, x: 18 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={stepTransition}
+          className="hero-panel modern-surface w-full space-y-5 rounded-[32px] p-5 md:p-6"
+        >
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1013,7 +1024,7 @@ export function NewTicketForm({
                 className="h-2 rounded-full bg-primary"
                 initial={false}
                 animate={{ width: progressWidth }}
-                transition={{ duration: 0.35, ease: [0.22, 0, 0.18, 1] }}
+                transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.4, ease: [0.22, 0, 0.18, 1] }}
               />
             </div>
           </div>
@@ -1063,6 +1074,7 @@ export function NewTicketForm({
               <SummaryRow label="Talep tipi" value={isDocumentCategory ? "Evrak oluştur / Evrağı işleme al" : selectedTemplate?.title ?? "Bekleniyor"} />
             </div>
           </div>
+        </motion.div>
         </div>
       </aside>
     </form>
@@ -1171,9 +1183,13 @@ function StepChip({
 }) {
   return (
     <motion.button
+      layout
       type="button"
       onClick={onClick}
       disabled={disabled}
+      whileHover={disabled ? undefined : { y: -2 }}
+      whileTap={disabled ? undefined : { scale: 0.992 }}
+      transition={{ duration: 0.18, ease: [0.22, 0.72, 0, 1] }}
       className={cn(
         "inline-flex min-h-9 items-center gap-2 border text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-55",
         vertical ? "w-full justify-between rounded-2xl px-4 py-3 text-left" : "rounded-full px-3 py-1.5",
