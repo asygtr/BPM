@@ -3,7 +3,7 @@
 import * as React from "react";
 import { motion } from "framer-motion";
 import { signIn } from "next-auth/react";
-import { Loader2 } from "lucide-react";
+import { Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -55,12 +55,19 @@ export function SignInPanel({ authError }: SignInPanelProps) {
       transition={{ duration: 0.42, ease: [0.22, 0.72, 0, 1] }}
       className="mx-auto flex min-h-screen max-w-md items-center px-4 py-10"
     >
-      <Card className="w-full border border-slate-200 bg-white text-slate-950 shadow-xl">
+      <Card className="modern-surface w-full border border-border/70 bg-card/95 shadow-[var(--shadow-md)]">
         <CardContent className="space-y-6 p-6 md:p-7">
-          {pageLevelError ? <p className="text-sm text-rose-700">{pageLevelError}</p> : null}
+          {pageLevelError ? <p className="text-sm text-rose-600">{pageLevelError}</p> : null}
           <div className="space-y-3">
+            <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-background/80 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Güvenli erişim
+            </div>
             <div className="space-y-1">
-              <h1 className="text-2xl font-semibold tracking-[-0.03em] text-slate-950">Giriş yap</h1>
+              <h1 className="text-2xl font-semibold tracking-[-0.03em] text-foreground">Giriş yap</h1>
+              <p className="text-sm leading-6 text-muted-foreground">
+                Talep, onay ve operasyon akışına tek merkezden devam edin.
+              </p>
             </div>
           </div>
 
@@ -90,8 +97,8 @@ export function SignInPanel({ authError }: SignInPanelProps) {
 
             <Button
               type="submit"
-              variant="default"
-              className="h-11 w-full gap-2 border-emerald-300 bg-emerald-200 text-emerald-950 hover:bg-emerald-300"
+              variant="success"
+              className="h-11 w-full gap-2 !border-emerald-300 !bg-emerald-200 !text-emerald-950 hover:!bg-emerald-300"
               disabled={adminPending}
             >
               {adminPending ? (

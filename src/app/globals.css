@@ -504,6 +504,52 @@ html[data-theme-changing="true"] *::after {
   transform: translate3d(0, 0, 0);
 }
 
+.signin-shell {
+  --color-background: 0 0% 100%;
+  --color-foreground: 222 36% 8%;
+  --color-card: 0 0% 100%;
+  --color-card-foreground: 222 36% 8%;
+  --color-popover: 0 0% 100%;
+  --color-popover-foreground: 222 36% 8%;
+  --color-primary: 222 40% 12%;
+  --color-primary-foreground: 210 20% 98%;
+  --color-secondary: 210 18% 97%;
+  --color-secondary-foreground: 222 36% 8%;
+  --color-muted: 210 16% 96%;
+  --color-muted-foreground: 218 12% 36%;
+  --color-accent: 210 20% 94%;
+  --color-accent-foreground: 222 36% 8%;
+  --color-border: 214 16% 90%;
+  --color-input: 214 16% 90%;
+  --color-ring: 221 34% 32%;
+  --surface-0: 0 0% 100%;
+  --surface-1: 0 0% 100%;
+  --surface-2: 210 20% 98%;
+  --surface-3: 214 18% 94%;
+  --surface-hover: 210 18% 96%;
+  --surface-active: 214 20% 93%;
+  --surface-selected: 214 22% 92%;
+  --border-subtle: 214 16% 90%;
+  --border-strong: 215 14% 74%;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 8px 24px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 18px 44px rgba(15, 23, 42, 0.08);
+  color: hsl(var(--color-foreground));
+  background:
+    radial-gradient(circle at top left, hsl(var(--color-primary) / 0.05), transparent 22%),
+    linear-gradient(180deg, hsl(var(--surface-2)), hsl(var(--color-background)));
+}
+
+.dark .signin-shell .surface-1 {
+  border-color: hsl(var(--border-subtle));
+  box-shadow: var(--shadow-sm);
+}
+
+.dark .signin-shell button:not(:disabled):hover {
+  box-shadow: var(--shadow-sm);
+  border-color: inherit !important;
+}
+
 .premium-grid {
   position: relative;
 }
