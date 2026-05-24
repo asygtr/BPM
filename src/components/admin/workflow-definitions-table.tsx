@@ -28,6 +28,8 @@ type WorkflowDefinition = {
   approvalLevels: number;
   approvalRoles: ApprovalRole[];
   defaultAssigneeId: string | null;
+  defaultUnitId: string | null;
+  defaultUnitName: string | null;
   sortOrder: number;
 };
 
@@ -44,6 +46,11 @@ type UserOption = {
   fullName: string;
 };
 
+type UnitOption = {
+  id: string;
+  name: string;
+};
+
 type UiDefinitionOption = {
   key: string;
   label: string;
@@ -56,19 +63,21 @@ export function WorkflowDefinitionsTable({
   definitions,
   groups,
   users,
+  units,
   requestCategories,
   serviceAreas,
 }: {
   definitions: WorkflowDefinition[];
   groups: IssueGroupOption[];
   users: UserOption[];
+  units: UnitOption[];
   requestCategories: UiDefinitionOption[];
   serviceAreas: UiDefinitionOption[];
 }) {
   return (
     <div className="space-y-5">
       <IssueGroupManagement groups={groups} />
-      <CreateWorkflowDefinitionForm groups={groups} users={users} requestCategories={requestCategories} serviceAreas={serviceAreas} />
+      <CreateWorkflowDefinitionForm groups={groups} users={users} units={units} requestCategories={requestCategories} serviceAreas={serviceAreas} />
       <section className="surface-1 rounded-[var(--radius-xl)] p-5">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -85,6 +94,7 @@ export function WorkflowDefinitionsTable({
               key={definition.id}
               definition={definition}
               users={users}
+              units={units}
               groups={groups}
               requestCategories={requestCategories}
               serviceAreas={serviceAreas}
@@ -241,11 +251,13 @@ function IssueGroupRow({ group }: { group: IssueGroupOption }) {
 function CreateWorkflowDefinitionForm({
   groups,
   users,
+  units,
   requestCategories,
   serviceAreas,
 }: {
   groups: IssueGroupOption[];
   users: UserOption[];
+  units: UnitOption[];
   requestCategories: UiDefinitionOption[];
   serviceAreas: UiDefinitionOption[];
 }) {
@@ -294,10 +306,18 @@ function CreateWorkflowDefinitionForm({
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <input name="description" placeholder="Açıklama" className="native-field" />
             <select name="defaultAssigneeId" defaultValue="" className="native-select">
-              <option value="">Varsayılan atanan kişi</option>
+              <option value="">Varsayılan kişi ataması yok</option>
               {users.map((user) => (
                 <option key={user.id} value={user.id}>
                   {user.fullName}
+                </option>
+              ))}
+            </select>
+            <select name="defaultUnitId" defaultValue="" className="native-select">
+              <option value="">Varsayılan birim kuyruğu yok</option>
+              {units.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name}
                 </option>
               ))}
             </select>
@@ -350,12 +370,14 @@ function CreateWorkflowDefinitionForm({
 function WorkflowRow({
   definition,
   users,
+  units,
   groups,
   requestCategories,
   serviceAreas,
 }: {
   definition: WorkflowDefinition;
   users: UserOption[];
+  units: UnitOption[];
   groups: IssueGroupOption[];
   requestCategories: UiDefinitionOption[];
   serviceAreas: UiDefinitionOption[];
@@ -386,6 +408,7 @@ function WorkflowRow({
             <Badge>{labels.requestClass[definition.requestClass]}</Badge>
             <Badge>{definition.requiresApproval ? "Onaylı akış" : "Doğrudan akış"}</Badge>
             <Badge>{definition.defaultAssigneeId ? "Varsayılan atama var" : "Varsayılan atama yok"}</Badge>
+            <Badge>{definition.defaultUnitId ? "Varsayılan birim var" : "Varsayılan birim yok"}</Badge>
             <Badge>Sıra {definition.sortOrder}</Badge>
           </div>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -405,6 +428,7 @@ function WorkflowRow({
               label="Varsayılan atanan"
               value={users.find((user) => user.id === definition.defaultAssigneeId)?.fullName ?? "-"}
             />
+            <InfoCard label="Varsayılan birim" value={definition.defaultUnitName ?? "-"} />
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -505,6 +529,14 @@ function WorkflowRow({
                 {users.map((user) => (
                   <option key={user.id} value={user.id}>
                     {user.fullName}
+                  </option>
+                ))}
+              </select>
+              <select name="defaultUnitId" defaultValue={definition.defaultUnitId ?? ""} className="native-select">
+                <option value="">- Varsayılan birim yok -</option>
+                {units.map((unit) => (
+                  <option key={unit.id} value={unit.id}>
+                    {unit.name}
                   </option>
                 ))}
               </select>

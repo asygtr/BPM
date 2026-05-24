@@ -2,12 +2,13 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { AssessmentAnswerType, AssessmentStatus, MaterialCategory, TicketStatus } from "@prisma/client";
-import { CheckCircle, XCircle } from "lucide-react";
+import { CarFront, CheckCircle, PackagePlus, PauseCircle, PlayCircle, PlusCircle, Wrench, XCircle } from "lucide-react";
 import {
   addTicketUpdateAction,
   addTicketUpdateFormAction,
   addTicketMaterialAction,
   assignUnitQueueTicketFormAction,
+  deleteTicketByRequesterFormAction,
   claimUnitQueueTicketAction,
   delegateTicketToUnitsAction,
   deleteTicketMaterialAction,
@@ -20,6 +21,7 @@ import {
   type TicketActionState,
   updateTicketUpdateAction,
   updateTicketStatusByItFormAction,
+  withdrawTicketByRequesterFormAction,
 } from "@/app/actions/tickets";
 import type { TicketOperationOption } from "@/lib/ticket-operation-options";
 import { Button } from "@/components/ui/button";
@@ -105,7 +107,7 @@ export function TicketApprovalForm({ ticketId }: { ticketId: string }) {
           <p className="text-sm font-medium text-foreground">Talebi onayla</p>
           <p className="mt-1 text-sm text-muted-foreground">Kayıt bir sonraki aşamaya geçsin.</p>
           <div className="mt-4 flex justify-end">
-            <Button type="submit" className="gap-2">
+            <Button type="submit" variant="success" className="gap-2">
               <CheckCircle className="h-4 w-4" />
               Onayla
             </Button>
@@ -126,7 +128,7 @@ export function TicketApprovalForm({ ticketId }: { ticketId: string }) {
             className="w-full"
           />
           <div className="flex justify-end">
-            <Button variant="outline" type="submit" className="gap-2 text-rose-600 hover:text-rose-600">
+            <Button variant="destructive" type="submit" className="gap-2">
               <XCircle className="h-4 w-4" />
               Reddet
             </Button>
@@ -144,6 +146,10 @@ export function TicketOperationForm({
   materials = [],
   vehicleUsage = null,
   canManageMaterials = false,
+  canManageVehicleUsage = false,
+  arventoAvailable = false,
+  arventoMessage = null,
+  variant = "card",
 }: {
   ticketId: string;
   status: TicketStatus;
@@ -151,6 +157,10 @@ export function TicketOperationForm({
   materials?: TicketMaterialView[];
   vehicleUsage?: TicketVehicleUsageView | null;
   canManageMaterials?: boolean;
+  canManageVehicleUsage?: boolean;
+  arventoAvailable?: boolean;
+  arventoMessage?: string | null;
+  variant?: "card" | "embedded";
 }) {
   const canTakeInProgress =
     status === "APPROVED" || status === "NEW" || status === "WAITING";
@@ -158,60 +168,101 @@ export function TicketOperationForm({
   const canResolve = status === "IN_PROGRESS" || status === "WAITING";
   const canClose = status === "RESOLVED" || status === "WAITING" || status === "IN_PROGRESS";
   const showWorklogTools = status === "IN_PROGRESS" || status === "WAITING";
+  const [showVehicleSection, setShowVehicleSection] = useState(Boolean(vehicleUsage));
+  const [showMaterialSection, setShowMaterialSection] = useState(materials.length > 0);
+  const isEmbedded = variant === "embedded";
+
+  const content = (
+    <div className="space-y-4">
+      {(canTakeInProgress || showWorklogTools || canClose) ? (
+        <div className={isEmbedded ? "rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4 shadow-[var(--shadow-xs)]" : "rounded-[var(--radius-lg)] border border-border/70 bg-[hsl(var(--surface-2))] p-4 shadow-[var(--shadow-xs)]"}>
+          <div className="flex flex-wrap gap-2">
+            {canTakeInProgress ? (
+              <form action={updateTicketStatusByItFormAction}>
+                <input type="hidden" name="ticketId" value={ticketId} />
+                <Button type="submit" name="nextStatus" value="IN_PROGRESS" variant="default">
+                  İşleme al
+                </Button>
+              </form>
+            ) : null}
+
+            {canClose ? (
+              <form action={updateTicketStatusByItFormAction}>
+                <input type="hidden" name="ticketId" value={ticketId} />
+                <Button type="submit" name="nextStatus" value="CLOSED" variant="secondary">
+                  Talebi kapat
+                </Button>
+              </form>
+            ) : null}
+          </div>
+
+          {showWorklogTools ? (
+            <div className="mt-4">
+              <TicketWorklogComposer ticketId={ticketId} canWait={canWait} canResolve={canResolve} operationOptions={operationOptions} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {showWorklogTools ? (
+        <div className="rounded-[var(--radius-lg)] border border-border/70 bg-background/60 p-4 shadow-[var(--shadow-xs)]">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant={showVehicleSection ? "default" : "outline"}
+              className="gap-2"
+              onClick={() => setShowVehicleSection((current) => !current)}
+            >
+              <CarFront className="h-4 w-4" />
+              Araç kullanımı
+            </Button>
+            <Button
+              type="button"
+              variant={showMaterialSection ? "default" : "outline"}
+              className="gap-2"
+              onClick={() => setShowMaterialSection((current) => !current)}
+            >
+              <PackagePlus className="h-4 w-4" />
+              Malzeme ekle
+            </Button>
+          </div>
+
+          {showVehicleSection ? (
+            <div className="mt-4">
+              <TicketVehicleUsageSection
+                ticketId={ticketId}
+                vehicleUsage={vehicleUsage}
+                canManageVehicleUsage={canManageVehicleUsage}
+                arventoAvailable={arventoAvailable}
+                arventoMessage={arventoMessage}
+              />
+            </div>
+          ) : null}
+
+          {showMaterialSection ? (
+            <div className="mt-4">
+              <TicketMaterialForm
+                ticketId={ticketId}
+                materials={materials}
+                canManageMaterials={canManageMaterials}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+
+  if (isEmbedded) {
+    return content;
+  }
 
   return (
     <Card className="surface-1 border-border/70 shadow-[var(--shadow-sm)]">
       <CardHeader className="pb-3">
         <CardTitle className="text-lg">İşlem akışı</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Önce yapılan işi güncelleyin. Çözüm tamamlandıysa kaydı &quot;tamamlandı&quot; durumuna alın; kesin kapanış ayrı adımdır.
-        </p>
       </CardHeader>
-      <CardContent className="space-y-4">
-        {canTakeInProgress ? (
-          <form action={updateTicketStatusByItFormAction} className="interactive-panel rounded-[var(--radius-lg)] border border-border/70 bg-[hsl(var(--surface-2))] p-5">
-            <input type="hidden" name="ticketId" value={ticketId} />
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div>
-                <p className="text-sm font-medium text-foreground">Talebi işleme al</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  İşlem tipi ve güncellemeler için kaydı aktif çalışma alanına taşı.
-                </p>
-              </div>
-              <Button type="submit" name="nextStatus" value="IN_PROGRESS" variant="default">
-                İşleme al
-              </Button>
-            </div>
-          </form>
-        ) : null}
-
-        {showWorklogTools ? <TicketWorklogComposer ticketId={ticketId} canWait={canWait} canResolve={canResolve} operationOptions={operationOptions} /> : null}
-
-        {showWorklogTools ? (
-          <TicketVehicleUsageSection
-            ticketId={ticketId}
-            vehicleUsage={vehicleUsage}
-            canManageVehicleUsage={canManageMaterials}
-          />
-        ) : null}
-
-        {showWorklogTools ? (
-          <TicketMaterialForm
-            ticketId={ticketId}
-            materials={materials}
-            canManageMaterials={canManageMaterials}
-          />
-        ) : null}
-
-        {canClose ? (
-          <form action={updateTicketStatusByItFormAction} className="flex justify-end">
-            <input type="hidden" name="ticketId" value={ticketId} />
-            <Button type="submit" name="nextStatus" value="CLOSED" variant="secondary">
-              Talebi kapat
-            </Button>
-          </form>
-        ) : null}
-      </CardContent>
+      <CardContent>{content}</CardContent>
     </Card>
   );
 }
@@ -245,15 +296,17 @@ export function TicketOwnershipActions({
   const isEmbedded = variant === "embedded";
 
   const content = (
-    <div className={isEmbedded ? "grid gap-4 xl:grid-cols-2" : "space-y-4"}>
-      <div className={isEmbedded ? "rounded-[var(--radius-lg)] border border-border/70 bg-card/80 p-5 shadow-[var(--shadow-xs)]" : ""}>
-        <div className="space-y-4">
-          <div>
-            <p className="text-lg font-semibold text-foreground">İş sahipliği</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Sahiplenme ve listeye geri bırakma işlemlerini buradan yönetin.
-            </p>
-          </div>
+    <div className={isEmbedded ? "space-y-3" : "grid gap-4 xl:grid-cols-2"}>
+      <div className={isEmbedded ? "rounded-[var(--radius-lg)] border border-border/70 bg-card/80 p-4 shadow-[var(--shadow-xs)]" : ""}>
+        <div className="space-y-3">
+          {!isEmbedded ? (
+            <div>
+              <p className="text-lg font-semibold text-foreground">İş sahipliği</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Sahiplenme ve listeye geri bırakma işlemlerini buradan yönetin.
+              </p>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
             {canClaim ? (
@@ -275,18 +328,6 @@ export function TicketOwnershipActions({
             ) : null}
           </div>
 
-          {canClaim ? (
-            <p className="text-sm text-muted-foreground">
-              Sahiplendiğinizde kayıt çalışma listenize geçer.
-            </p>
-          ) : null}
-
-          {canRelease ? (
-            <p className="text-sm text-muted-foreground">
-              Listeye geri bıraktığınızda kayıt tekrar birim kuyruğuna döner.
-            </p>
-          ) : null}
-
           {ownershipCooldownMessage ? (
             <p className="text-sm text-amber-700 dark:text-amber-300">{ownershipCooldownMessage}</p>
           ) : null}
@@ -296,13 +337,15 @@ export function TicketOwnershipActions({
       </div>
 
       {canAssign && assignableMembers.length > 0 ? (
-        <form action={assignUnitQueueTicketFormAction} className={isEmbedded ? "rounded-[var(--radius-lg)] border border-border/70 bg-card/80 p-5 shadow-[var(--shadow-xs)]" : "interactive-panel rounded-[var(--radius-lg)] border border-border/70 bg-[hsl(var(--surface-2))] p-5"}>
+        <form action={assignUnitQueueTicketFormAction} className={isEmbedded ? "rounded-[var(--radius-lg)] border border-border/70 bg-card/80 p-4 shadow-[var(--shadow-xs)]" : "interactive-panel rounded-[var(--radius-lg)] border border-border/70 bg-[hsl(var(--surface-2))] p-5"}>
           <input type="hidden" name="ticketId" value={ticketId} />
           <div className="space-y-3">
-            <div>
-              <p className="text-lg font-semibold text-foreground">Personele yönlendir</p>
-              <p className="mt-1 text-sm text-muted-foreground">Bu kaydı doğrudan ilgili personelin çalışma listesine aktarın.</p>
-            </div>
+            {!isEmbedded ? (
+              <div>
+                <p className="text-lg font-semibold text-foreground">Personele yönlendir</p>
+                <p className="mt-1 text-sm text-muted-foreground">Bu kaydı doğrudan ilgili personelin çalışma listesine aktarın.</p>
+              </div>
+            ) : null}
             <div className="flex flex-col gap-3 md:flex-row md:items-center">
               <Select name="assigneeId" defaultValue="" className="min-w-0 flex-1">
                 <option value="" disabled>Personel seçin</option>
@@ -401,7 +444,8 @@ export function TicketUnitDelegationForm({
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle className="text-lg">Alt talep yönetimi</CardTitle>
-          <Button type="button" onClick={() => setBuilderOpen((current) => !current)}>
+          <Button type="button" variant="soft" size="sm" className="gap-2" onClick={() => setBuilderOpen((current) => !current)}>
+            {builderOpen ? <XCircle className="h-4 w-4" /> : <PlusCircle className="h-4 w-4" />}
             {builderOpen ? "İptal et" : "Alt talep oluştur"}
           </Button>
         </div>
@@ -451,7 +495,7 @@ export function TicketUnitDelegationForm({
               </div>
             </div>
             <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" onClick={handleSaveDraft}>
+              <Button type="button" variant="outline" size="sm" onClick={handleSaveDraft}>
                 Kaydet
               </Button>
             </div>
@@ -492,7 +536,7 @@ export function TicketUnitDelegationForm({
           </div>
 
           <div className="flex justify-end">
-            <Button type="submit" disabled={entries.length === 0}>Alt talepleri gönder</Button>
+            <Button type="submit" variant="success" disabled={entries.length === 0}>Alt talepleri gönder</Button>
           </div>
           <FormStateMessage state={state} />
         </form>
@@ -516,99 +560,161 @@ function TicketWorklogComposer({
   const [updateState, updateAction] = useActionState(addTicketUpdateAction, initialActionState);
   const [operationType, setOperationType] = useState("");
   const [actionNote, setActionNote] = useState("");
+  const [selectedIntent, setSelectedIntent] = useState<"update" | "waiting" | "resolve" | null>(null);
   const trimmedNote = actionNote.trim();
-  const canSubmitUpdate = Boolean(operationType && trimmedNote);
-  const canSubmitResolve = Boolean(operationType && trimmedNote);
+  const canSubmit = Boolean(selectedIntent && operationType && trimmedNote);
 
   useEffect(() => {
     if (updateState.status === "success") {
       queueMicrotask(() => {
         setOperationType("");
         setActionNote("");
+        setSelectedIntent(null);
       });
     }
   }, [updateState.status]);
 
+  const selectedIntentLabel =
+    selectedIntent === "waiting"
+      ? "Beklemeye al"
+      : selectedIntent === "resolve"
+        ? "Tamamlandı olarak işaretle"
+        : "Güncelleme ekle";
+  const selectedIntentDescription =
+    selectedIntent === "waiting"
+      ? "Bu işi dış bağımlılık, kullanıcı dönüşü veya parça bekleme gibi sebeplerle duraklatın."
+      : selectedIntent === "resolve"
+        ? "İş bittiğinde çözüm özetini girip kaydı kapanış öncesi tamamlandı durumuna taşıyın."
+        : "Yapılan işi not düşüp kaydın aktif çalışmasını görünür kılın.";
+
   return (
-    <div className="space-y-4 rounded-[var(--radius-lg)] border border-border/70 bg-[hsl(var(--surface-2))] p-5 shadow-[var(--shadow-xs)]">
-      <div className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 px-4 py-3 shadow-[var(--shadow-xs)]">
-        <p className="text-sm font-medium text-foreground">Güncelleme ve durum adımı</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          &quot;Güncellemeyi ekle&quot; yalnızca iş notu düşer. &quot;Çözümü tamamlandı olarak işaretle&quot; kaydı kapanış öncesi çözülmüş duruma taşır.
-        </p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <IntentButton
+          active={selectedIntent === "update"}
+          disabled={false}
+          icon={<Wrench className="h-4 w-4" />}
+          title="Güncelleme ekle"
+          description=""
+          onClick={() => setSelectedIntent("update")}
+        />
+        <IntentButton
+          active={selectedIntent === "waiting"}
+          disabled={!canWait}
+          icon={<PauseCircle className="h-4 w-4" />}
+          title="Beklemeye al"
+          description=""
+          onClick={() => setSelectedIntent("waiting")}
+        />
+        <IntentButton
+          active={selectedIntent === "resolve"}
+          disabled={!canResolve}
+          icon={<CheckCircle className="h-4 w-4" />}
+          title="Tamamla"
+          description=""
+          onClick={() => setSelectedIntent("resolve")}
+        />
       </div>
 
-      <div className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4 shadow-[var(--shadow-xs)]">
-        <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          İşlem tipi
-        </label>
-        <Select name="operationType" value={operationType} onChange={(event) => setOperationType(event.target.value)} className="mt-2">
-          <option value="">İşlem seçin</option>
-          {operationOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
-      </div>
-
-      {operationType ? (
+      {selectedIntent ? (
         <div className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-4 shadow-[var(--shadow-xs)]">
-          <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Çalışma notu
-          </label>
-          <Textarea
-            name="actionNote"
-            rows={5}
-            value={actionNote}
-            onChange={(event) => setActionNote(event.target.value)}
-            placeholder="Örn: Kullanıcı ile görüşüldü, uzak bağlantı kuruldu, ayarlar düzeltildi ve kullanıcıdan teyit bekleniyor."
-            className="mt-2 w-full"
-          />
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">{selectedIntentLabel}</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {selectedIntentDescription}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSelectedIntent(null);
+                setOperationType("");
+                setActionNote("");
+              }}
+            >
+              Kapat
+            </Button>
+          </div>
+
+          <div className="mt-4">
+            <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              İşlem tipi
+            </label>
+            <Select name="operationType" value={operationType} onChange={(event) => setOperationType(event.target.value)} className="mt-2">
+              <option value="">İşlem seçin</option>
+              {operationOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          {operationType ? (
+            <div className="mt-4">
+              <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                {selectedIntent === "resolve" ? "Çözüm özeti" : selectedIntent === "waiting" ? "Bekleme nedeni ve notu" : "Çalışma notu"}
+              </label>
+              <Textarea
+                name="actionNote"
+                rows={5}
+                value={actionNote}
+                onChange={(event) => setActionNote(event.target.value)}
+                placeholder={
+                  selectedIntent === "resolve"
+                    ? "Örn: Yazıcı sürücüsü yeniden kuruldu, test baskısı alındı ve kullanıcıdan onay alındı."
+                    : selectedIntent === "waiting"
+                      ? "Örn: Kullanıcıdan teyit bekleniyor, tedarik biriminden parça dönüşü bekleniyor."
+                      : "Örn: Kullanıcı ile görüşüldü, uzak bağlantı kuruldu, ayarlar düzeltildi ve sonraki adım planlandı."
+                }
+                className="mt-2 w-full"
+              />
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      <div className="flex flex-wrap justify-end gap-2">
-        {canWait ? (
-          <form action={updateTicketStatusByItFormAction}>
-            <input type="hidden" name="ticketId" value={ticketId} />
-            <input type="hidden" name="nextStatus" value="WAITING" />
-            <input type="hidden" name="operationType" value={operationType} />
-            <input type="hidden" name="actionNote" value={actionNote} />
-            <Button type="submit" variant="outline">
-              Beklemeye al
-            </Button>
-          </form>
-        ) : null}
+      {selectedIntent === "update" ? (
+        <form action={updateAction} className="flex justify-end">
+          <input type="hidden" name="ticketId" value={ticketId} />
+          <input type="hidden" name="operationType" value={operationType} />
+          <input type="hidden" name="note" value={actionNote} />
+          <input type="hidden" name="visibility" value="internal" />
+          <Button type="submit" variant="default" className="gap-2" disabled={!canSubmit}>
+            <PlayCircle className="h-4 w-4" />
+            Güncellemeyi kaydet
+          </Button>
+        </form>
+      ) : null}
 
-        {canSubmitUpdate ? (
-          <form action={updateAction}>
-            <input type="hidden" name="ticketId" value={ticketId} />
-            <input type="hidden" name="operationType" value={operationType} />
-            <input type="hidden" name="note" value={actionNote} />
-            <input type="hidden" name="visibility" value="internal" />
-            <Button type="submit" variant="outline">
-              Güncelleme ekle
-            </Button>
-          </form>
-        ) : null}
+      {selectedIntent === "waiting" ? (
+        <form action={updateTicketStatusByItFormAction} className="flex justify-end">
+          <input type="hidden" name="ticketId" value={ticketId} />
+          <input type="hidden" name="nextStatus" value="WAITING" />
+          <input type="hidden" name="operationType" value={operationType} />
+          <input type="hidden" name="actionNote" value={actionNote} />
+          <Button type="submit" variant="secondary" className="gap-2" disabled={!canSubmit || !canWait}>
+            <PauseCircle className="h-4 w-4" />
+            Beklemeye al
+          </Button>
+        </form>
+      ) : null}
 
-        {canResolve ? (
-          <form action={updateTicketStatusByItFormAction}>
-            <input type="hidden" name="ticketId" value={ticketId} />
-            <input type="hidden" name="nextStatus" value="RESOLVED" />
-            <input type="hidden" name="operationType" value={operationType} />
-            <input type="hidden" name="actionNote" value={actionNote} />
-            <Button
-              type="submit"
-              className="border-emerald-300 bg-emerald-200 text-emerald-950 hover:bg-emerald-300 dark:border-emerald-700/15 dark:bg-emerald-700 dark:text-white dark:hover:bg-emerald-800"
-              disabled={!canSubmitResolve}
-            >
-              Çözümü tamamlandı olarak işaretle
-            </Button>
-          </form>
-        ) : null}
-      </div>
+      {selectedIntent === "resolve" ? (
+        <form action={updateTicketStatusByItFormAction} className="flex justify-end">
+          <input type="hidden" name="ticketId" value={ticketId} />
+          <input type="hidden" name="nextStatus" value="RESOLVED" />
+          <input type="hidden" name="operationType" value={operationType} />
+          <input type="hidden" name="actionNote" value={actionNote} />
+          <Button type="submit" variant="success" className="gap-2" disabled={!canSubmit || !canResolve}>
+            <CheckCircle className="h-4 w-4" />
+            Tamamlandı olarak işaretle
+          </Button>
+        </form>
+      ) : null}
 
       <FormStateMessage state={updateState} />
     </div>
@@ -619,10 +725,14 @@ function TicketVehicleUsageSection({
   ticketId,
   vehicleUsage,
   canManageVehicleUsage,
+  arventoAvailable,
+  arventoMessage,
 }: {
   ticketId: string;
   vehicleUsage?: TicketVehicleUsageView | null;
   canManageVehicleUsage: boolean;
+  arventoAvailable: boolean;
+  arventoMessage?: string | null;
 }) {
   const [state, action] = useActionState(saveTicketVehicleUsageAction, initialActionState);
   const [vehicles, setVehicles] = useState<ArventoVehicle[]>([]);
@@ -637,7 +747,7 @@ function TicketVehicleUsageSection({
   const selectedVehicle = vehicles.find((vehicle) => vehicle.node === selectedNode);
 
   useEffect(() => {
-    if (!canManageVehicleUsage) {
+    if (!canManageVehicleUsage || !arventoAvailable) {
       return;
     }
 
@@ -652,10 +762,15 @@ function TicketVehicleUsageSection({
           throw new Error(payload?.message || "Arvento araç listesi alınamadı.");
         }
 
-        return payload as { vehicles?: ArventoVehicle[] };
+        return payload as { available?: boolean; message?: string; vehicles?: ArventoVehicle[] };
       })
       .then((payload) => {
         if (!cancelled) {
+          if (payload.available === false) {
+            setVehicles([]);
+            setFetchError(payload.message || "Araç listesi şu anda kullanılamıyor.");
+            return;
+          }
           setVehicles(payload.vehicles ?? []);
         }
       })
@@ -673,7 +788,7 @@ function TicketVehicleUsageSection({
     return () => {
       cancelled = true;
     };
-  }, [canManageVehicleUsage]);
+  }, [arventoAvailable, canManageVehicleUsage]);
 
   return (
     <Card className="rounded-[var(--radius-lg)] border border-border/70 bg-background/70 p-5 shadow-[var(--shadow-xs)]">
@@ -708,121 +823,174 @@ function TicketVehicleUsageSection({
           </div>
         )}
 
+        {!arventoAvailable ? (
+          <div className="rounded-[var(--radius-lg)] border border-amber-700/15 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-100">
+            {arventoMessage ?? "Araç listesi henüz hazır değil."}
+          </div>
+        ) : null}
+
         {canManageVehicleUsage ? (
           <form action={action} className="space-y-4">
             <input type="hidden" name="ticketId" value={ticketId} />
-            <div className="grid gap-3 lg:grid-cols-2">
-              <div className="space-y-2">
-                <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Araç kullanıldı mı?</label>
-                <div className="flex items-center gap-3">
-                  <label className="inline-flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      name="vehicleUsed"
-                      value="true"
-                      checked={vehicleUsed}
-                      onChange={(event) => {
-                        setVehicleUsed(event.target.checked);
-                          if (event.target.checked && !entryAt) {
-                            setEntryAt(new Date().toISOString().slice(0, 16));
-                          }
-                          if (event.target.checked && !exitAt) {
-                            setExitAt(new Date().toISOString().slice(0, 16));
-                          }
-                        }}
-                      />
-                      Evet
-                    </label>
+            {!arventoAvailable ? (
+              <div className="rounded-[var(--radius-lg)] border border-dashed border-border/70 bg-card/60 p-4 text-sm text-muted-foreground">
+                Entegrasyon ayarı tamamlanmadan yeni araç kullanımı kaydı açılamaz.
+              </div>
+            ) : null}
+            {arventoAvailable ? (
+              <>
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Araç kullanıldı mı?</label>
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          name="vehicleUsed"
+                          value="true"
+                          checked={vehicleUsed}
+                          onChange={(event) => {
+                            setVehicleUsed(event.target.checked);
+                            if (event.target.checked && !entryAt) {
+                              setEntryAt(new Date().toISOString().slice(0, 16));
+                            }
+                            if (event.target.checked && !exitAt) {
+                              setExitAt(new Date().toISOString().slice(0, 16));
+                            }
+                          }}
+                        />
+                        Evet
+                      </label>
+                    </div>
                   </div>
+                  {vehicleUsed ? (
+                    <>
+                      <div className="space-y-2">
+                        <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Giriş saati ?</label>
+                        <Input
+                          name="entryAt"
+                          type="datetime-local"
+                          value={entryAt}
+                          onChange={(event) => setEntryAt(event.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">Giriş ve çıkış saatleri seçilen aracın verileriyle uyumlu olmalıdır. 15 dakikaya kadar fark tolere edilir.</p>
+                      </div>
+                    </>
+                  ) : null}
                 </div>
+
                 {vehicleUsed ? (
                   <>
-                    <div className="space-y-2">
-                      <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Giriş saati ?</label>
-                      <Input
-                        name="entryAt"
-                        type="datetime-local"
-                        value={entryAt}
-                        onChange={(event) => setEntryAt(event.target.value)}
-                      />
-                      <p className="text-xs text-muted-foreground">Giriş ve çıkış saatleri seçilen aracın verileriyle uyumlu olmalıdır. 15 dakikaya kadar fark tolere edilir.</p>
+                    <div className="grid gap-3 lg:grid-cols-3">
+                      <div className="space-y-2 lg:col-span-2">
+                        <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Araç seçin</label>
+                        <Select
+                          name="arventoNode"
+                          value={selectedNode}
+                          onChange={(event) => setSelectedNode(event.target.value)}
+                          disabled={loadingVehicles}
+                        >
+                          <option value="">Araç seçin</option>
+                          {vehicles.map((vehicle) => (
+                            <option key={vehicle.node} value={vehicle.node}>
+                              {vehicle.label}
+                            </option>
+                          ))}
+                        </Select>
+                        {loadingVehicles ? (
+                          <p className="text-xs text-muted-foreground">Araç listesi yükleniyor...</p>
+                        ) : null}
+                        {fetchError ? (
+                          <p className="text-xs text-rose-600">{fetchError}</p>
+                        ) : null}
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Seçilen araç</label>
+                        <Input readOnly value={selectedVehicle ? selectedVehicle.label : "Seçilen araç yok"} />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 lg:grid-cols-2">
+                      <div className="space-y-2">
+                        <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Çıkış saati ?</label>
+                        <Input
+                          name="exitAt"
+                          type="datetime-local"
+                          value={exitAt}
+                          onChange={(event) => setExitAt(event.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Açıklama</label>
+                        <Textarea
+                          name="note"
+                          rows={4}
+                          value={note}
+                          onChange={(event) => setNote(event.target.value)}
+                          placeholder="Araç kullanımına ilişkin kısa bir not ekleyin."
+                          className="w-full"
+                        />
+                      </div>
                     </div>
                   </>
                 ) : null}
-              </div>
 
-              {vehicleUsed ? (
-                <>
-                  <div className="grid gap-3 lg:grid-cols-3">
-                    <div className="space-y-2 lg:col-span-2">
-                      <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Araç seçin</label>
-                      <Select
-                        name="arventoNode"
-                        value={selectedNode}
-                        onChange={(event) => setSelectedNode(event.target.value)}
-                        disabled={loadingVehicles}
-                      >
-                        <option value="">Araç seçin</option>
-                        {vehicles.map((vehicle) => (
-                          <option key={vehicle.node} value={vehicle.node}>
-                            {vehicle.label}
-                          </option>
-                        ))}
-                      </Select>
-                      {loadingVehicles ? (
-                        <p className="text-xs text-muted-foreground">Araç listesi yükleniyor...</p>
-                      ) : null}
-                      {fetchError ? (
-                        <p className="text-xs text-rose-600">{fetchError}</p>
-                      ) : null}
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Seçilen araç</label>
-                      <Input readOnly value={selectedVehicle ? selectedVehicle.label : "Seçilen araç yok"} />
-                    </div>
-                  </div>
+                <input
+                  type="hidden"
+                  name="arventoVehicleLabel"
+                  value={vehicleUsed ? selectedVehicle?.label || vehicleUsage?.arventoVehicleLabel || "" : ""}
+                />
 
-                  <div className="grid gap-3 lg:grid-cols-2">
-                    <div className="space-y-2">
-                      <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Çıkış saati ?</label>
-                      <Input
-                        name="exitAt"
-                        type="datetime-local"
-                        value={exitAt}
-                        onChange={(event) => setExitAt(event.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Açıklama</label>
-                      <Textarea
-                        name="note"
-                        rows={4}
-                        value={note}
-                        onChange={(event) => setNote(event.target.value)}
-                        placeholder="Araç kullanımına ilişkin kısa bir not ekleyin."
-                        className="w-full"
-                      />
-                    </div>
-                  </div>
-                </>
-              ) : null}
-
-            <input
-              type="hidden"
-              name="arventoVehicleLabel"
-              value={vehicleUsed ? selectedVehicle?.label || vehicleUsage?.arventoVehicleLabel || "" : ""}
-            />
-
-            <div className="flex justify-end">
-              <Button type="submit" variant="outline">
-                Araç kullanımını kaydet
-              </Button>
-            </div>
+                <div className="flex justify-end">
+                  <Button type="submit" variant="outline">
+                    Araç kullanımını kaydet
+                  </Button>
+                </div>
+              </>
+            ) : null}
             <FormStateMessage state={state} />
           </form>
         ) : null}
       </div>
     </Card>
+  );
+}
+
+function IntentButton({
+  active,
+  disabled,
+  icon,
+  title,
+  description,
+  onClick,
+}: {
+  active: boolean;
+  disabled: boolean;
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={
+        active
+          ? "rounded-[var(--radius-lg)] border border-primary/30 bg-primary/10 px-4 py-3 text-left shadow-[var(--shadow-xs)]"
+          : "rounded-[var(--radius-lg)] border border-border/70 bg-background/70 px-4 py-3 text-left shadow-[var(--shadow-xs)]"
+      }
+    >
+      <div className="flex items-center gap-3">
+        <div className={active ? "text-primary" : "text-muted-foreground"}>{icon}</div>
+        <div>
+          <p className="text-sm font-medium text-foreground">{title}</p>
+          {disabled ? <p className="mt-1 text-sm text-muted-foreground">Bu adım şu an uygun değil.</p> : null}
+          {!disabled && description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
+        </div>
+      </div>
+    </button>
   );
 }
 
@@ -961,16 +1129,79 @@ export function TicketUpdateForm({
 export function RequesterTicketActions({
   ticketId,
   canReopen,
+  canWithdraw,
+  canDelete,
 }: {
   ticketId: string;
   canReopen?: boolean;
+  canWithdraw?: boolean;
+  canDelete?: boolean;
 }) {
+  const { requestConfirmation } = useAppShell();
+
   return (
     <Card className="border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
       <CardHeader className="pb-3">
         <CardTitle className="text-lg">İşlemler</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        {canWithdraw ? (
+          <form action={withdrawTicketByRequesterFormAction} className="rounded-[var(--radius-lg)] border border-amber-700/15 bg-amber-500/10 p-4">
+            <input type="hidden" name="ticketId" value={ticketId} />
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <p className="text-sm font-medium text-foreground">Talebi geri çek</p>
+                <p className="mt-1 text-sm text-muted-foreground">Yeni veya onay bekleyen talebi iptal edip süreci durdur.</p>
+              </div>
+              <Button
+                type="submit"
+                variant="outline"
+                onClick={(event) => {
+                  event.preventDefault();
+                  const form = event.currentTarget.form;
+                  requestConfirmation({
+                    title: "Talep geri çekilsin mi?",
+                    message: "Talep geri çekildiğinde süreç durdurulur ve kayıt reddedilmiş olarak işaretlenir.",
+                    confirmLabel: "Geri çek",
+                    onConfirm: () => form && HTMLFormElement.prototype.submit.call(form),
+                  });
+                }}
+              >
+                Geri çek
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
+        {canDelete ? (
+          <form action={deleteTicketByRequesterFormAction} className="rounded-[var(--radius-lg)] border border-rose-700/15 bg-rose-500/10 p-4">
+            <input type="hidden" name="ticketId" value={ticketId} />
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <p className="text-sm font-medium text-foreground">Kaydı tamamen sil</p>
+                <p className="mt-1 text-sm text-muted-foreground">Bu işlem yalnızca ilk 8 saat içinde kullanılabilir ve geri alınamaz.</p>
+              </div>
+              <Button
+                type="submit"
+                variant="destructive"
+                onClick={(event) => {
+                  event.preventDefault();
+                  const form = event.currentTarget.form;
+                  requestConfirmation({
+                    title: "Kayıt kalıcı olarak silinsin mi?",
+                    message: "Bu işlem geri alınamaz. Talep ve bağlı kayıtlar tamamen kaldırılır.",
+                    confirmLabel: "Kalıcı sil",
+                    variant: "destructive",
+                    onConfirm: () => form && HTMLFormElement.prototype.submit.call(form),
+                  });
+                }}
+              >
+                Kalıcı sil
+              </Button>
+            </div>
+          </form>
+        ) : null}
+
         <TicketUpdateForm
           ticketId={ticketId}
           defaultVisibility="public"

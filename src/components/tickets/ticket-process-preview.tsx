@@ -47,6 +47,59 @@ export function TicketProcessPreview({
       : (completedCount / steps.length) * 100;
   const activeStep = steps.find((step) => step.state === "current") ?? steps[steps.length - 1];
 
+  if (compact) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: "easeOut" }}
+        className="overflow-hidden rounded-2xl border border-border/70 bg-card/80 shadow-[var(--shadow-xs)]"
+      >
+        <div className="bg-[linear-gradient(135deg,hsl(var(--surface-2))_0%,transparent_100%)] px-4 py-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                Durum önizlemesi
+              </p>
+              <p className="mt-1 truncate text-sm font-semibold text-foreground">{activeStep.title}</p>
+            </div>
+            <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] ${activeStep.accent}`}>
+              {getStepToneLabel(activeStep.state)}
+            </span>
+          </div>
+
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-background/80">
+            <motion.div
+              initial={{ width: 0 }}
+              animate={{ width: `${progressValue}%` }}
+              transition={{ duration: 0.7, ease: "easeOut" }}
+              className="h-full rounded-full bg-[linear-gradient(90deg,#0f766e_0%,#0284c7_52%,#2563eb_100%)]"
+            />
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <MiniStat label="Genel durum" value={labels.ticketStatus[status]} />
+            <MiniStat label="Adım" value={`${completedCount}/${steps.length}`} />
+          </div>
+        </div>
+
+        <div className="px-4 py-3">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            Kısa özet
+          </p>
+          <p className="mt-2 text-sm leading-5 text-foreground">
+            {getPreviewSummary(status, businessStatus, activeStep.title)}
+          </p>
+          {statusAction ? (
+            <div className="mt-3 flex justify-end">
+              {statusAction}
+            </div>
+          ) : null}
+        </div>
+      </motion.div>
+    );
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}

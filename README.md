@@ -21,9 +21,9 @@ EN: Run this command from the repository root:
 docker compose up --build
 ```
 
-TR: `docker-compose.yml` dosyasi `iticket-app` klasorunun bir ust seviyesindedir. Yani komut `ITTICKET/` kokunden calismalidir, `iticket-app/` icinden degil.
+TR: `docker-compose.yml` dosyasi dogrudan bu deponun kokundedir. GitHub'dan klonlanan klasorun icinde bu komutu calistirin.
 
-EN: The `docker-compose.yml` file lives one level above `iticket-app`. Run the command from the `ITTICKET/` repository root, not from inside `iticket-app/`.
+EN: The `docker-compose.yml` file lives directly in this repository root. Run the command inside the cloned GitHub repository folder.
 
 ## Servisler / Services
 
@@ -66,7 +66,7 @@ EN: In other words, the Docker container prepares the Prisma client, applies the
 
 ## Docker Icin Gerekli Dosyalar / Docker Files
 
-- Compose file: `../docker-compose.yml`
+- Compose file: `./docker-compose.yml`
 - App Dockerfile: `./Dockerfile`
 - Docker env file: `./.env.docker`
 
@@ -83,6 +83,45 @@ npm run db:push
 npm run db:seed
 npm run dev
 ```
+
+## Oturum Suresi Ayari / Session Duration Settings
+
+TR: Oturum suresi artik admin panelindeki `Uygulama ayarlari` ekranindan yonetilebilir.
+
+EN: Session duration can now be managed from the `Application settings` area in the admin panel.
+
+- `Oturum suresi (dakika)`: kullanicinin toplam aktif oturum omru
+- `Yenileme araligi (dakika)`: kullanici aktifken token yenileme araligi
+
+TR: Veritabani semasi eskiyse once asagidaki guncellemeyi uygulayin:
+
+EN: If your database schema is older, apply the following update first:
+
+```bash
+npm run db:push
+```
+
+TR: Docker veya veritabani erisimi gecici olarak yoksa, manuel SQL dosyasi da kullanilabilir:
+
+EN: If Docker or direct database access is temporarily unavailable, you can also use the manual SQL file:
+
+```text
+prisma/manual/2026-05-23-add-session-settings.sql
+```
+
+## Network Share Build Notu / Network Share Build Note
+
+TR: Proje bir Windows ag paylasimi uzerinden calisiyorsa `next build` sirasinda native `swc` veya `lightningcss` modulleri `Access is denied` hatasi verebilir.
+
+EN: If the project is running from a Windows network share, `next build` may fail with `Access is denied` when loading native `swc` or `lightningcss` binaries.
+
+TR: Bu durumda onerilen yaklasimlardan biri:
+
+EN: In that case, use one of these approaches:
+
+1. Projeyi yerel bir diske alip orada build almak
+2. Docker icinde build almak
+3. Gerekirse `npm run build:webpack` ile Webpack denemek
 
 ## Ortam Dosyalari / Environment Files
 

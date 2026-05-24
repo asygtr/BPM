@@ -137,6 +137,7 @@ html {
 }
 
 body {
+  position: relative;
   min-height: 100vh;
   background:
     radial-gradient(circle at top left, hsl(var(--color-primary) / 0.06), transparent 22%),
@@ -148,6 +149,36 @@ body {
   font-feature-settings: "cv11" 1, "ss01" 1, "ss03" 1;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: auto;
+  z-index: -1;
+  pointer-events: none;
+  filter: blur(12px);
+  opacity: 0.75;
+}
+
+body::before {
+  top: 8%;
+  left: -6rem;
+  width: 22rem;
+  height: 22rem;
+  background: radial-gradient(circle, hsl(var(--color-primary) / 0.1), transparent 68%);
+  animation: ambientDriftA 18s ease-in-out infinite;
+}
+
+body::after {
+  right: -5rem;
+  bottom: 10%;
+  width: 20rem;
+  height: 20rem;
+  background: radial-gradient(circle, hsl(var(--color-accent) / 0.26), transparent 70%);
+  animation: ambientDriftB 22s ease-in-out infinite;
 }
 
 html[data-theme-changing="true"] *,
@@ -210,23 +241,6 @@ html[data-theme-changing="true"] *::after {
 
 .dark .surface-2 {
   border-color: hsl(var(--neon-glow) / 0.25);
-}
-
-.dark button:not(:disabled):hover,
-.dark a[class*="motion-chip"]:hover {
-  box-shadow:
-    var(--shadow-sm),
-    0 0 0 1px hsl(var(--neon-glow) / 0.35),
-    0 0 16px hsl(var(--neon-glow) / 0.40),
-    0 0 32px hsl(var(--neon-glow) / 0.20);
-  border-color: hsl(var(--neon-glow) / 0.55) !important;
-}
-
-.dark button:not(:disabled):active {
-  box-shadow:
-    0 0 0 1px hsl(var(--neon-glow) / 0.50),
-    0 0 20px hsl(var(--neon-glow) / 0.55),
-    0 0 40px hsl(var(--neon-glow) / 0.25);
 }
 
 .dark nav a:hover {
@@ -330,6 +344,7 @@ html[data-theme-changing="true"] *::after {
     border-color var(--motion-base) var(--ease-standard),
     background-color var(--motion-base) var(--ease-standard),
     box-shadow var(--motion-base) var(--ease-standard);
+  animation: heroFloat 10s ease-in-out infinite;
 }
 
 .dark .hero-panel {
@@ -459,8 +474,34 @@ html[data-theme-changing="true"] *::after {
 }
 
 .motion-card:hover {
-  transform: translate3d(0, -0.5px, 0);
-  box-shadow: var(--shadow-sm);
+  transform: translate3d(0, -3px, 0);
+  box-shadow: var(--shadow-md);
+}
+
+.modern-surface {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.modern-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(120deg, transparent 0%, hsl(var(--color-background) / 0.24) 46%, transparent 62%),
+    radial-gradient(circle at top right, hsl(var(--color-primary) / 0.07), transparent 34%);
+  opacity: 0;
+  transform: translate3d(-14%, 0, 0);
+  transition:
+    opacity var(--motion-slow) var(--ease-emphasized),
+    transform var(--motion-slow) var(--ease-emphasized);
+}
+
+.modern-surface:hover::after {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
 }
 
 .premium-grid {
@@ -521,6 +562,7 @@ html[data-theme-changing="true"] *::after {
   letter-spacing: -0.045em;
   line-height: 1;
   text-align: left;
+  text-wrap: balance;
 }
 
 .page-description {
@@ -540,6 +582,7 @@ html[data-theme-changing="true"] *::after {
   border-color: hsl(var(--border-subtle));
   background: hsl(var(--surface-1) / 0.88);
   padding: var(--space-3);
+  backdrop-filter: blur(14px);
 }
 
 .metric-label {
@@ -570,6 +613,21 @@ html[data-theme-changing="true"] *::after {
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes ambientDriftA {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(2rem, 1rem, 0) scale(1.08); }
+}
+
+@keyframes ambientDriftB {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-1.5rem, -1rem, 0) scale(1.06); }
+}
+
+@keyframes heroFloat {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -2px, 0); }
+}
+
 @keyframes skeletonShimmer {
   from { background-position: 200% 0; }
   to { background-position: -200% 0; }
@@ -595,6 +653,12 @@ html[data-theme-changing="true"] *::after {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  body::before,
+  body::after,
+  .hero-panel {
+    animation: none !important;
   }
 }
 

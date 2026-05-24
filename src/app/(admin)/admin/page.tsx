@@ -94,6 +94,7 @@ async function getSettingsData(actorRole: UserRole, actorId: string | null, mana
     prisma.issueTemplate.findMany({
       include: {
         group: { select: { name: true } },
+        defaultUnit: { select: { id: true, name: true } },
         approvalSteps: {
           orderBy: { sortOrder: "asc" },
         },
@@ -190,6 +191,8 @@ async function getSettingsData(actorRole: UserRole, actorId: string | null, mana
       approvalLevels: definition.approvalLevels,
       approvalRoles: definition.approvalSteps.map((step) => step.role as ApprovalRole),
       defaultAssigneeId: definition.defaultAssigneeId,
+      defaultUnitId: definition.defaultUnitId,
+      defaultUnitName: definition.defaultUnit?.name ?? null,
       sortOrder: definition.sortOrder,
     })),
     issueGroups: groups.map((group) => ({
@@ -200,11 +203,15 @@ async function getSettingsData(actorRole: UserRole, actorId: string | null, mana
       sortOrder: group.sortOrder,
     })),
     workflowUsers: users
-      .filter((user) => user.isActive)
+      .filter((user) => user.isActive && user.role !== UserRole.ADMIN)
       .map((user) => ({
         id: user.id,
         fullName: user.fullName,
       })),
+    workflowUnits: units.map((unit) => ({
+      id: unit.id,
+      name: unit.name,
+    })),
     operationTypes: operationTypes.map((operationType) => ({
       id: operationType.id,
       code: operationType.code,
@@ -276,7 +283,7 @@ const tabs = [
   { id: "service-targets", label: "Hizmet hedefleri" },
   { id: "bulk-import", label: "İçe aktarma" },
   { id: "role-permissions", label: "Rol yetkileri" },
-  { id: "app-settings", label: "Mail ayarları" },
+  { id: "app-settings", label: "Uygulama ayarları" },
   { id: "integrations", label: "Entegrasyonlar" },
 ] as const;
 
@@ -312,8 +319,8 @@ const tabDescriptions: Record<SettingsTab, { title: string; description: string 
     description: "Hangi rolün hangi yönetim alanına erişeceğini ekrandan yönetin.",
   },
   "app-settings": {
-    title: "Mail ayarları",
-    description: "Bildirim gönderim ayarlarını ve mail şablonlarını yönetin.",
+    title: "Uygulama ayarları",
+    description: "Oturum süresi, bildirim gönderimi ve mail şablonlarını yönetin.",
   },
   integrations: {
     title: "Entegrasyonlar",
@@ -459,6 +466,7 @@ export default async function AdminDashboardPage({
             definitions={data.workflows}
             groups={data.issueGroups}
             users={data.workflowUsers}
+            units={data.workflowUnits}
             requestCategories={data.uiConfig.requestCategories}
             serviceAreas={data.uiConfig.serviceAreas}
           />

@@ -1,7 +1,7 @@
+import { redirect } from "next/navigation";
 import { ServiceTargetStatus, TicketAssignmentMode, TicketPriority, TicketStatus, TicketEventVisibility, UserRole, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AdminQueuePanel, UnitManagerQueuePanel } from "@/components/tickets/admin-queue-panel";
-import { SignInPanel } from "@/components/auth/sign-in-panel";
 import { getCurrentUser } from "@/lib/auth";
 import Link from "next/link";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
@@ -60,7 +60,6 @@ export default async function HomePage({
   const params = (await searchParams) ?? {};
   const requestedQueueFilter = Array.isArray(params.queue) ? params.queue[0] : params.queue;
   const selectedTicketId = Array.isArray(params.ticket) ? params.ticket[0] : params.ticket ?? null;
-  const authError = Array.isArray(params.error) ? params.error[0] : params.error ?? null;
   const queueFilter: QueueFilter =
     requestedQueueFilter === "APPROVED" ||
     requestedQueueFilter === "IN_PROGRESS" ||
@@ -73,11 +72,7 @@ export default async function HomePage({
   const currentUser = await timeAsync("home.get-current-user", () => getCurrentUser());
 
   if (!currentUser) {
-    return (
-      <SignInPanel
-        authError={authError}
-      />
-    );
+    redirect("/signin");
   }
 
   if (currentUser.role === UserRole.ADMIN) {

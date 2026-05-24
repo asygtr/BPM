@@ -38,5 +38,9 @@ declare module "next-auth/jwt" {
     managedUnitName?: string | null;
     name?: string | null;
     email?: string | null;
+    exp?: number;
+    sessionMaxAgeSeconds?: number;
+    sessionUpdateAgeSeconds?: number;
+    sessionRefreshedAt?: number;
   }
 }

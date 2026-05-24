@@ -20,7 +20,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getAuthSession } from "@/lib/auth-options";
 import { hashPassword } from "@/lib/password";
-import { GLOBAL_APP_SETTINGS_KEY } from "@/lib/app-settings";
+import { GLOBAL_APP_SETTINGS_KEY, getGlobalAppSettings } from "@/lib/app-settings";
 import { sendEmail } from "@/lib/email";
 import { permissionDefinitions, roleHasPermission } from "@/lib/role-permissions";
 import {
@@ -51,6 +51,16 @@ export type ImportActionState = AdminActionState & {
   };
 };
 
+function isMissingAppSettingsColumnError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("sessionMaxAgeMinutes") ||
+    message.includes("sessionUpdateAgeMinutes") ||
+    message.includes("session_max_age_minutes") ||
+    message.includes("session_update_age_minutes")
+  );
+}
+
 type ApprovalLineFormValues = {
   unitManagerApproverId: string | null;
   managerApproverId: string | null;
@@ -59,6 +69,20 @@ type ApprovalLineFormValues = {
 
 function parseBoolean(value: FormDataEntryValue | null) {
   return value === "true" || value === "on" || value === "1";
+}
+
+function parsePositiveInteger(
+  value: FormDataEntryValue | null,
+  fallback: number,
+  min: number,
+  max: number
+) {
+  const parsed = Number.parseInt(typeof value === "string" ? value : "", 10);
+  if (!Number.isFinite(parsed)) {
+    return fallback;
+  }
+
+  return Math.min(Math.max(parsed, min), max);
 }
 
 function getApprovalLineFormValues(formData: FormData): ApprovalLineFormValues {
@@ -424,17 +448,7 @@ export async function getAdminUsers() {
       },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.appSettings.findUnique({
-      where: { key: GLOBAL_APP_SETTINGS_KEY },
-      include: {
-        directorApprover: {
-          select: {
-            id: true,
-            fullName: true,
-          },
-        },
-      },
-    }),
+    getGlobalAppSettings(),
   ]);
   
   return users.map(u => ({
@@ -1429,11 +1443,32 @@ export async function updateIssueTemplateWorkflow(
     const requestClass = formData.get("requestClass") as RequestClass;
     const requiresApproval = formData.get("requiresApproval") === "true";
     const approvalLevels = Number(formData.get("approvalLevels") || 0);
-    const defaultAssigneeId = (formData.get("defaultAssigneeId") as string) || null;
+    const defaultAssigneeId = ((formData.get("defaultAssigneeId") as string | null)?.trim() ?? "") || null;
+    const defaultUnitId = ((formData.get("defaultUnitId") as string | null)?.trim() ?? "") || null;
     const approvalRoles = getTemplateApprovalRoles(formData);
 
     if (!templateId || !Object.values(RequestClass).includes(requestClass)) {
       return { status: "error", message: "Geçersiz kayıt tanımı" };
+    }
+
+    if (defaultAssigneeId) {
+      const user = await prisma.user.findUnique({
+        where: { id: defaultAssigneeId },
+        select: { id: true, role: true, isActive: true },
+      });
+      if (!user || !user.isActive || user.role === UserRole.ADMIN) {
+        return { status: "error", message: "Varsayılan atanan olarak aktif bir operasyon kullanıcısı seçin" };
+      }
+    }
+
+    if (defaultUnitId) {
+      const unit = await prisma.unit.findUnique({
+        where: { id: defaultUnitId },
+        select: { id: true },
+      });
+      if (!unit) {
+        return { status: "error", message: "Varsayılan birim bulunamadı" };
+      }
     }
 
       await prisma.$transaction(async (tx) => {
@@ -1446,6 +1481,7 @@ export async function updateIssueTemplateWorkflow(
               ? Math.max(approvalRoles.length || 1, approvalLevels)
               : 0,
             defaultAssigneeId: defaultAssigneeId || null,
+            defaultUnitId: defaultUnitId || null,
           },
         });
 
@@ -1489,6 +1525,7 @@ export async function createIssueTemplateDefinition(
     const requestClass = formData.get("requestClass") as RequestClass;
     const requiresApproval = formData.get("requiresApproval") === "true";
     const defaultAssigneeId = ((formData.get("defaultAssigneeId") as string | null)?.trim() ?? "") || null;
+    const defaultUnitId = ((formData.get("defaultUnitId") as string | null)?.trim() ?? "") || null;
     const approvalRoles = getTemplateApprovalRoles(formData);
     const sortOrderInput = Number(formData.get("sortOrder") || 0);
 
@@ -1503,6 +1540,26 @@ export async function createIssueTemplateDefinition(
 
     if (!group) {
       return { status: "error", message: "Seçilen grup bulunamadı" };
+    }
+
+    if (defaultAssigneeId) {
+      const user = await prisma.user.findUnique({
+        where: { id: defaultAssigneeId },
+        select: { id: true, role: true, isActive: true },
+      });
+      if (!user || !user.isActive || user.role === UserRole.ADMIN) {
+        return { status: "error", message: "Varsayılan atanan olarak aktif bir operasyon kullanıcısı seçin" };
+      }
+    }
+
+    if (defaultUnitId) {
+      const unit = await prisma.unit.findUnique({
+        where: { id: defaultUnitId },
+        select: { id: true },
+      });
+      if (!unit) {
+        return { status: "error", message: "Varsayılan birim bulunamadı" };
+      }
     }
 
     const lastTemplate = await prisma.issueTemplate.findFirst({
@@ -1527,6 +1584,7 @@ export async function createIssueTemplateDefinition(
             requiresApproval,
             approvalLevels: requiresApproval ? Math.max(approvalRoles.length, 1) : 0,
             defaultAssigneeId,
+            defaultUnitId,
             sortOrder: Number.isFinite(sortOrderInput) && sortOrderInput > 0 ? sortOrderInput : (lastTemplate?.sortOrder ?? 0) + 1,
           },
         });
@@ -2768,6 +2826,13 @@ export async function saveEmailSettings(
     const activityRequesterHtmlTemplate = ((formData.get("activityRequesterHtmlTemplate") as string | null) ?? "").trim();
     const activityAssigneeSubjectTemplate = ((formData.get("activityAssigneeSubjectTemplate") as string | null) ?? "").trim();
     const activityAssigneeHtmlTemplate = ((formData.get("activityAssigneeHtmlTemplate") as string | null) ?? "").trim();
+    const sessionMaxAgeMinutes = parsePositiveInteger(formData.get("sessionMaxAgeMinutes"), 480, 5, 7 * 24 * 60);
+    const sessionUpdateAgeMinutes = parsePositiveInteger(
+      formData.get("sessionUpdateAgeMinutes"),
+      30,
+      1,
+      sessionMaxAgeMinutes
+    );
     const requestCategoriesJson = ((formData.get("requestCategoriesJson") as string | null) ?? "").trim();
     const serviceAreasJson = ((formData.get("serviceAreasJson") as string | null) ?? "").trim();
     const uiLabelsJson = ((formData.get("uiLabelsJson") as string | null) ?? "").trim();
@@ -2856,6 +2921,8 @@ export async function saveEmailSettings(
         activityRequesterHtmlTemplate: activityRequesterHtmlTemplate || null,
         activityAssigneeSubjectTemplate: activityAssigneeSubjectTemplate || null,
         activityAssigneeHtmlTemplate: activityAssigneeHtmlTemplate || null,
+        sessionMaxAgeMinutes,
+        sessionUpdateAgeMinutes,
         requestCategoriesJson: requestCategoriesJson || null,
         serviceAreasJson: serviceAreasJson || null,
         uiLabelsJson: uiLabelsJson || null,
@@ -2884,6 +2951,8 @@ export async function saveEmailSettings(
         activityRequesterHtmlTemplate: activityRequesterHtmlTemplate || null,
         activityAssigneeSubjectTemplate: activityAssigneeSubjectTemplate || null,
         activityAssigneeHtmlTemplate: activityAssigneeHtmlTemplate || null,
+        sessionMaxAgeMinutes,
+        sessionUpdateAgeMinutes,
         requestCategoriesJson: requestCategoriesJson || null,
         serviceAreasJson: serviceAreasJson || null,
         uiLabelsJson: uiLabelsJson || null,
@@ -2892,8 +2961,15 @@ export async function saveEmailSettings(
 
     revalidatePath("/admin");
     revalidatePath("/request");
-    return { status: "success", message: "Mail ayarları kaydedildi" };
-  } catch {
+    revalidatePath("/signin");
+    return { status: "success", message: "Uygulama ve mail ayarları kaydedildi" };
+  } catch (error) {
+    if (isMissingAppSettingsColumnError(error)) {
+      return {
+        status: "error",
+        message: "Uygulama ayarlarini kaydetmeden once veritabani guncellemesi gerekli. `npm run db:push` veya ilgili manuel SQL dosyasini uygulayin.",
+      };
+    }
     return { status: "error", message: "Mail ayarları kaydedilemedi" };
   }
 }
@@ -3099,4 +3175,3 @@ export async function resetEmailSettingsAction(
     return { status: "error", message: "Mail ayarları sıfırlanamadı" };
   }
 }
-

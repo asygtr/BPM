@@ -12,7 +12,11 @@ export async function GET() {
 
   const settings = await getArventoSettings();
   if (!settings) {
-    return NextResponse.json({ message: "Arvento yapılandırılmamış veya devre dışı bırakılmış." }, { status: 400 });
+    return NextResponse.json({
+      vehicles: [],
+      available: false,
+      message: "Arvento yapılandırılmamış veya devre dışı bırakılmış.",
+    });
   }
 
   try {

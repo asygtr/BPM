@@ -271,6 +271,7 @@ model Unit {
   managerApprover User? @relation("UnitManagerApprover", fields: [managerApproverId], references: [id], onDelete: SetNull)
   members     User[]   @relation("UnitMembers")
   targetTickets Ticket[]
+  defaultWorkflowTemplates IssueTemplate[] @relation("WorkflowDefaultUnit")
   hrSettingsFor AppSettings[] @relation("AppSettingsHrUnit")
   operationTypes OperationType[]
   serviceTargetPolicies ServiceTargetPolicy[]
@@ -394,10 +395,12 @@ model IssueTemplate {
   requiresApproval Boolean @default(false)
   approvalLevels Int @default(0)
   defaultAssigneeId String?
+  defaultUnitId String?
   defaultWorkflowDefinitionId String?
   discoveryRequired Boolean @default(false)
   intakeSchemaJson Json?
   defaultAssignee User? @relation("WorkflowDefaultAssignee", fields: [defaultAssigneeId], references: [id], onDelete: SetNull)
+  defaultUnit Unit? @relation("WorkflowDefaultUnit", fields: [defaultUnitId], references: [id], onDelete: SetNull)
   defaultWorkflowDefinition WorkflowDefinition? @relation(fields: [defaultWorkflowDefinitionId], references: [id], onDelete: SetNull)
   sortOrder   Int         @default(0)
   group       IssueGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
@@ -409,6 +412,7 @@ model IssueTemplate {
   updatedAt   DateTime    @updatedAt
 
   @@unique([groupId, title])
+  @@index([defaultUnitId])
   @@map("issue_templates")
 }
 
@@ -813,6 +817,8 @@ model AppSettings {
   activityRequesterHtmlTemplate    String?
   activityAssigneeSubjectTemplate  String?
   activityAssigneeHtmlTemplate     String?
+  sessionMaxAgeMinutes      Int?
+  sessionUpdateAgeMinutes   Int?
   requestCategoriesJson    String?
   serviceAreasJson         String?
   uiLabelsJson             String?

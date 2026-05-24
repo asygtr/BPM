@@ -34,16 +34,21 @@ export function ThemeProvider({
   disableTransitionOnChange = false,
   ...props
 }: ThemeProviderProps) {
-  const [theme, setThemeState] = React.useState<Theme>(() => {
-    if (typeof window === "undefined") {
-      return defaultTheme;
-    }
+  const [theme, setThemeState] = React.useState<Theme>(defaultTheme);
+  const [mounted, setMounted] = React.useState(false);
 
+  React.useEffect(() => {
     const storedTheme = window.localStorage.getItem(storageKey) as Theme | null;
-    return storedTheme ?? defaultTheme;
-  });
+    if (storedTheme) {
+      setThemeState(storedTheme);
+    } else if (defaultTheme === "system") {
+      setThemeState("system");
+    }
+    setMounted(true);
+  }, [defaultTheme, storageKey]);
+
   const resolvedTheme = React.useMemo<"dark" | "light">(() => {
-    if (typeof window === "undefined") {
+    if (!mounted) {
       return defaultTheme === "dark" ? "dark" : "light";
     }
 
@@ -52,7 +57,7 @@ export function ThemeProvider({
     }
 
     return theme;
-  }, [defaultTheme, theme]);
+  }, [defaultTheme, mounted, theme]);
 
   React.useEffect(() => {
     const root = window.document.documentElement;

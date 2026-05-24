@@ -32,68 +32,191 @@ export type EmailSettingsView = {
   activityRequesterHtmlTemplate: string;
   activityAssigneeSubjectTemplate: string;
   activityAssigneeHtmlTemplate: string;
+  sessionMaxAgeMinutes: number;
+  sessionUpdateAgeMinutes: number;
   requestCategoriesJson: string;
   serviceAreasJson: string;
   uiLabelsJson: string;
 };
 
-const getCachedGlobalAppSettings = unstable_cache(
-  async () =>
-    prisma.appSettings.findUnique({
-      where: { key: GLOBAL_APP_SETTINGS_KEY },
-      include: {
-        directorApprover: {
-          select: {
-            id: true,
-            fullName: true,
-          },
-        },
-        fallbackAssignee: {
-          select: {
-            id: true,
-            fullName: true,
-          },
-        },
-        hrUnit: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
-    }),
-  ["global-app-settings"],
-  { revalidate: 30 }
+function parseSessionMinutes(value: string | undefined, fallback: number, min: number, max: number) {
+  const parsed = Number.parseInt(value ?? "", 10);
+  if (!Number.isFinite(parsed)) {
+    return fallback;
+  }
+
+  return Math.min(Math.max(parsed, min), max);
+}
+
+export const DEFAULT_SESSION_MAX_AGE_MINUTES = parseSessionMinutes(
+  process.env.NEXTAUTH_SESSION_MAX_AGE_MINUTES,
+  480,
+  5,
+  7 * 24 * 60
 );
+export const DEFAULT_SESSION_UPDATE_AGE_MINUTES = parseSessionMinutes(
+  process.env.NEXTAUTH_SESSION_UPDATE_AGE_MINUTES,
+  30,
+  1,
+  DEFAULT_SESSION_MAX_AGE_MINUTES
+);
+
+const globalAppSettingsSelect = {
+  key: true,
+  directorApproverId: true,
+  fallbackAssigneeId: true,
+  hrUnitId: true,
+  emailEnabled: true,
+  emailAuthMode: true,
+  mailFrom: true,
+  smtpHost: true,
+  smtpPort: true,
+  smtpSecure: true,
+  smtpUsername: true,
+  smtpPassword: true,
+  oauthTenantId: true,
+  oauthClientId: true,
+  oauthClientSecret: true,
+  oauthSenderEmail: true,
+  assigneeSubjectTemplate: true,
+  assigneeHtmlTemplate: true,
+  requesterSubjectTemplate: true,
+  requesterHtmlTemplate: true,
+  activityRequesterSubjectTemplate: true,
+  activityRequesterHtmlTemplate: true,
+  activityAssigneeSubjectTemplate: true,
+  activityAssigneeHtmlTemplate: true,
+  sessionMaxAgeMinutes: true,
+  sessionUpdateAgeMinutes: true,
+  requestCategoriesJson: true,
+  serviceAreasJson: true,
+  uiLabelsJson: true,
+  arventoEnabled: true,
+  arventoApiUrl: true,
+  arventoUsername: true,
+  arventoPin1: true,
+  arventoPin2: true,
+  arventoLanguage: true,
+  directorApprover: {
+    select: {
+      id: true,
+      fullName: true,
+    },
+  },
+  fallbackAssignee: {
+    select: {
+      id: true,
+      fullName: true,
+    },
+  },
+  hrUnit: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+} as const;
+
+const legacyGlobalAppSettingsSelect = {
+  key: true,
+  directorApproverId: true,
+  fallbackAssigneeId: true,
+  hrUnitId: true,
+  emailEnabled: true,
+  emailAuthMode: true,
+  mailFrom: true,
+  smtpHost: true,
+  smtpPort: true,
+  smtpSecure: true,
+  smtpUsername: true,
+  smtpPassword: true,
+  oauthTenantId: true,
+  oauthClientId: true,
+  oauthClientSecret: true,
+  oauthSenderEmail: true,
+  assigneeSubjectTemplate: true,
+  assigneeHtmlTemplate: true,
+  requesterSubjectTemplate: true,
+  requesterHtmlTemplate: true,
+  activityRequesterSubjectTemplate: true,
+  activityRequesterHtmlTemplate: true,
+  activityAssigneeSubjectTemplate: true,
+  activityAssigneeHtmlTemplate: true,
+  requestCategoriesJson: true,
+  serviceAreasJson: true,
+  uiLabelsJson: true,
+  arventoEnabled: true,
+  arventoApiUrl: true,
+  arventoUsername: true,
+  arventoPin1: true,
+  arventoPin2: true,
+  arventoLanguage: true,
+  directorApprover: {
+    select: {
+      id: true,
+      fullName: true,
+    },
+  },
+  fallbackAssignee: {
+    select: {
+      id: true,
+      fullName: true,
+    },
+  },
+  hrUnit: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+} as const;
+
+function isSessionSettingsColumnError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("sessionMaxAgeMinutes") ||
+    message.includes("sessionUpdateAgeMinutes") ||
+    message.includes("session_max_age_minutes") ||
+    message.includes("session_update_age_minutes")
+  );
+}
+
+async function loadGlobalAppSettings() {
+  try {
+    return await prisma.appSettings.findUnique({
+      where: { key: GLOBAL_APP_SETTINGS_KEY },
+      select: globalAppSettingsSelect,
+    });
+  } catch (error) {
+    if (!isSessionSettingsColumnError(error)) {
+      throw error;
+    }
+
+    const legacySettings = await prisma.appSettings.findUnique({
+      where: { key: GLOBAL_APP_SETTINGS_KEY },
+      select: legacyGlobalAppSettingsSelect,
+    });
+
+    return legacySettings
+      ? {
+          ...legacySettings,
+          sessionMaxAgeMinutes: null,
+          sessionUpdateAgeMinutes: null,
+        }
+      : null;
+  }
+}
+
+const getCachedGlobalAppSettings = unstable_cache(loadGlobalAppSettings, ["global-app-settings"], {
+  revalidate: 30,
+});
 
 export async function getGlobalAppSettings() {
   return getCachedGlobalAppSettings();
 }
 
 export async function getGlobalAppSettingsUncached() {
-  return prisma.appSettings.findUnique({
-    where: { key: GLOBAL_APP_SETTINGS_KEY },
-    include: {
-      directorApprover: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-      fallbackAssignee: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-      hrUnit: {
-        select: {
-          id: true,
-          name: true,
-        },
-      },
-    },
-  });
+  return loadGlobalAppSettings();
 }
 
 export async function getEmailSettingsView(): Promise<EmailSettingsView> {
@@ -126,6 +249,8 @@ export async function getEmailSettingsView(): Promise<EmailSettingsView> {
     activityRequesterHtmlTemplate: settings?.activityRequesterHtmlTemplate ?? "",
     activityAssigneeSubjectTemplate: settings?.activityAssigneeSubjectTemplate ?? "",
     activityAssigneeHtmlTemplate: settings?.activityAssigneeHtmlTemplate ?? "",
+    sessionMaxAgeMinutes: settings?.sessionMaxAgeMinutes ?? DEFAULT_SESSION_MAX_AGE_MINUTES,
+    sessionUpdateAgeMinutes: settings?.sessionUpdateAgeMinutes ?? DEFAULT_SESSION_UPDATE_AGE_MINUTES,
     requestCategoriesJson: settings?.requestCategoriesJson ?? toPrettyJson(defaultRequestCategories),
     serviceAreasJson: settings?.serviceAreasJson ?? toPrettyJson(defaultServiceAreas),
     uiLabelsJson: settings?.uiLabelsJson ?? toPrettyJson(defaultUiLabels),
@@ -156,5 +281,14 @@ export async function getArventoSettingsView(): Promise<ArventoSettingsView> {
     hasArventoPin1: Boolean(settings?.arventoPin1 ?? ""),
     hasArventoPin2: Boolean(settings?.arventoPin2 ?? ""),
     arventoLanguage: settings?.arventoLanguage ?? "tr",
+  };
+}
+
+export async function getSessionSettings() {
+  const settings = await getGlobalAppSettingsUncached();
+
+  return {
+    sessionMaxAgeMinutes: settings?.sessionMaxAgeMinutes ?? DEFAULT_SESSION_MAX_AGE_MINUTES,
+    sessionUpdateAgeMinutes: settings?.sessionUpdateAgeMinutes ?? DEFAULT_SESSION_UPDATE_AGE_MINUTES,
   };
 }

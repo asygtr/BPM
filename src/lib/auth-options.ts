@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getSessionSettings } from "@/lib/app-settings";
 import { hashPassword, verifyPassword } from "@/lib/password";
 
 const providers: NextAuthOptions["providers"] = [
@@ -131,13 +132,22 @@ export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET,
   session: {
     strategy: "jwt",
+    maxAge: 365 * 24 * 60 * 60,
   },
   pages: {
-    signIn: "/",
+    signIn: "/signin",
   },
   providers,
   callbacks: {
     async jwt({ token, user }) {
+      const sessionSettings = await getSessionSettings();
+      const nowInSeconds = Math.floor(Date.now() / 1000);
+      const sessionMaxAgeSeconds = Math.max(sessionSettings.sessionMaxAgeMinutes, 5) * 60;
+      const sessionUpdateAgeSeconds = Math.max(
+        Math.min(sessionSettings.sessionUpdateAgeMinutes, sessionSettings.sessionMaxAgeMinutes),
+        1
+      ) * 60;
+
       if (user?.id) {
         token.userId = user.id;
         token.role = user.role;
@@ -148,14 +158,43 @@ export const authOptions: NextAuthOptions = {
         token.managedUnitName = user.managedUnitName ?? null;
         token.name = user.name ?? null;
         token.email = user.email ?? null;
+        token.sessionMaxAgeSeconds = sessionMaxAgeSeconds;
+        token.sessionUpdateAgeSeconds = sessionUpdateAgeSeconds;
+        token.sessionRefreshedAt = nowInSeconds;
+        token.exp = nowInSeconds + sessionMaxAgeSeconds;
         return token;
+      }
+
+      const tokenExpiry =
+        typeof token.exp === "number"
+          ? token.exp
+          : typeof token.sessionMaxAgeSeconds === "number"
+            ? nowInSeconds + token.sessionMaxAgeSeconds
+            : null;
+
+      if (typeof tokenExpiry === "number" && nowInSeconds >= tokenExpiry) {
+        return {};
+      }
+
+      const lastRefreshAt =
+        typeof token.sessionRefreshedAt === "number" ? token.sessionRefreshedAt : nowInSeconds;
+
+      if (nowInSeconds - lastRefreshAt >= sessionUpdateAgeSeconds) {
+        token.sessionMaxAgeSeconds = sessionMaxAgeSeconds;
+        token.sessionUpdateAgeSeconds = sessionUpdateAgeSeconds;
+        token.sessionRefreshedAt = nowInSeconds;
+        token.exp = nowInSeconds + sessionMaxAgeSeconds;
       }
 
       return token;
     },
     async session({ session, token }) {
+      if (!session.user || typeof token.userId !== "string" || !token.userId) {
+        return session;
+      }
+
       if (session.user) {
-        session.user.id = typeof token.userId === "string" ? token.userId : "";
+        session.user.id = token.userId;
         session.user.role = token.role ?? UserRole.USER;
         session.user.windowsUsername =
           typeof token.windowsUsername === "string" ? token.windowsUsername : null;

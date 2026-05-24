@@ -1,11 +1,13 @@
 "use server";
 
+import { after } from "next/server";
 import { Prisma, RequestClass, TicketAssignmentMode, TicketDocumentRelationType, TicketEventVisibility, TicketPriority, TicketStatus, UserRole } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAuthSession } from "@/lib/auth-options";
 import { buildApprovalChain, resolveEffectiveApprovalChain } from "@/lib/approval-chain";
+import { getGlobalAppSettings } from "@/lib/app-settings";
 import { sendTicketCreatedNotification } from "@/lib/ticket-notifications";
 import { createUserNotifications } from "@/lib/user-notifications";
 import { createTicketServiceTargets } from "@/lib/service-targets";
@@ -303,17 +305,7 @@ export async function createManagedDocumentProcessAction(
           },
         })
       : Promise.resolve(null),
-    prisma.appSettings.findUnique({
-      where: { key: "global" },
-      include: {
-        directorApprover: {
-          select: {
-            id: true,
-            fullName: true,
-          },
-        },
-      },
-    }),
+    getGlobalAppSettings(),
     payload.data.mode === "ATTACH_TO_TICKET" && payload.data.existingTicketId
       ? prisma.ticket.findFirst({
           where: {
@@ -511,7 +503,8 @@ export async function createManagedDocumentProcessAction(
     skipUnitManager: requester.role === UserRole.UNIT_MANAGER,
   });
 
-  const effectiveApprovalChain = selectedIssueTemplate.requiresApproval
+  const templateAllowsApproval = selectedIssueTemplate.requiresApproval && selectedIssueTemplate.requestClass !== RequestClass.INCIDENT;
+  const effectiveApprovalChain = templateAllowsApproval
     ? resolveEffectiveApprovalChain({
         availableChain: approvalChain,
         configuredRoles: selectedIssueTemplate.approvalSteps.map((step) => step.role),
@@ -628,7 +621,7 @@ export async function createManagedDocumentProcessAction(
           slug: selectedIssueTemplate.slug,
           title: selectedIssueTemplate.title,
           requestClass: selectedIssueTemplate.requestClass,
-          requiresApproval: selectedIssueTemplate.requiresApproval,
+          requiresApproval: templateAllowsApproval,
           defaultWorkflowDefinitionId: selectedIssueTemplate.defaultWorkflowDefinitionId,
           discoveryRequired: selectedIssueTemplate.discoveryRequired,
           intakeSchemaJson: selectedIssueTemplate.intakeSchemaJson,
@@ -690,33 +683,37 @@ export async function createManagedDocumentProcessAction(
   }
 
   if (requester.email || (finalAssignee?.isActive && finalAssignee.email)) {
-    try {
-      await sendTicketCreatedNotification({
-        ticketNo: ticketNoForMessage,
-        title: `${document.templateLabel}: ${document.title}`,
-        priority: payload.data.priority,
-        status: initialStatus,
-        assignee:
-          finalAssignee?.isActive && finalAssignee.email
-            ? {
-                fullName: finalAssignee.fullName,
-                email: finalAssignee.email,
-              }
-            : null,
-        requester: {
-          fullName: requester.fullName,
-          email: requester.email,
-        },
-        targetUnitName: targetUnit?.name ?? null,
-        requiresApproval,
-      });
-    } catch (error) {
-      console.error("Managed document notification email failed", {
-        actorId,
-        documentId: payload.data.documentId,
-        error,
-      });
-    }
+    const notificationPayload = {
+      ticketNo: ticketNoForMessage,
+      title: `${document.templateLabel}: ${document.title}`,
+      priority: payload.data.priority,
+      status: initialStatus,
+      assignee:
+        finalAssignee?.isActive && finalAssignee.email
+          ? {
+              fullName: finalAssignee.fullName,
+              email: finalAssignee.email,
+            }
+          : null,
+      requester: {
+        fullName: requester.fullName,
+        email: requester.email,
+      },
+      targetUnitName: targetUnit?.name ?? null,
+      requiresApproval,
+    } as const;
+
+    after(async () => {
+      try {
+        await sendTicketCreatedNotification(notificationPayload);
+      } catch (error) {
+        console.error("Managed document notification email failed", {
+          actorId,
+          documentId: payload.data.documentId,
+          error,
+        });
+      }
+    });
   }
 
   revalidatePath("/request");

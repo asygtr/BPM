@@ -8,6 +8,7 @@ import {
   RequestClass,
   TicketAssignmentMode,
   TicketBusinessStatus,
+  TicketStatus,
   UserRole,
 } from "@prisma/client";
 import { getLeaveManagerStatusSummary } from "@/lib/leave";
@@ -15,6 +16,8 @@ import { getHedefSureOzeti } from "@/lib/hedef-sure";
 import { getPrimaryServiceTargetSummary, getTicketServiceTargetSummaries } from "@/lib/service-targets";
 import { buildApprovalProgress } from "@/lib/approval-chain";
 import { getOwnershipCooldownState, TICKET_OWNERSHIP_COOLDOWN_MINUTES } from "@/lib/ticket-ownership";
+import { getArventoSettings } from "@/lib/arvento";
+import { getGlobalAppSettings } from "@/lib/app-settings";
 import type { Prisma } from "@prisma/client";
 import type { IncomingTicketFilterValue } from "@/components/tickets/incoming-ticket-filter";
 import type { TicketOperationOption } from "@/lib/ticket-operation-options";
@@ -46,17 +49,18 @@ export default async function IncomingTicketsPage({
     return <div className="text-sm text-muted-foreground">Bu alana erişim yetkiniz yok.</div>;
   }
 
-  const globalSettings = await prisma.appSettings.findUnique({
-    where: { key: "global" },
-    include: {
-      directorApprover: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-    },
-  });
+  const globalSettings = await getGlobalAppSettings();
+  const arventoSettings = await getArventoSettings();
+  const arventoAvailable = Boolean(
+    arventoSettings &&
+      arventoSettings.apiUrl.trim() &&
+      arventoSettings.username.trim() &&
+      arventoSettings.pin1.trim() &&
+      arventoSettings.pin2.trim()
+  );
+  const arventoMessage = arventoAvailable
+    ? null
+    : "Araç listesi henüz hazır değil. Entegrasyonlar ekranından Arvento ayarlarını tamamlayın.";
 
   const delegationUnits = await prisma.unit.findMany({
     where: {
@@ -750,6 +754,9 @@ export default async function IncomingTicketsPage({
           }
         : null,
       canManageMaterials: isDirector || ticket.assigneeId === user.id,
+      canManageVehicleUsage: isDirector || ticket.assigneeId === user.id,
+      arventoAvailable,
+      arventoMessage,
       ownershipCooldownActive: ownershipCooldown.active,
       ownershipCooldownMessage:
         ownershipCooldown.active && ownershipAvailableAtLabel
@@ -815,7 +822,10 @@ export default async function IncomingTicketsPage({
         ticket.childTickets.some((child) => child.status !== "RESOLVED" && child.status !== "CLOSED")
       ) &&
       (user.role === UserRole.DIRECTOR || ticket.assigneeId === user.id),
-    canApprove: ticket.assigneeId === user.id,
+    canApprove:
+      ticket.status === TicketStatus.ON_APPROVAL &&
+      ticket.assigneeId === user.id &&
+      ticket.issueTemplate?.requestClass !== RequestClass.INCIDENT,
     canClaim:
       ticket.assignmentMode === TicketAssignmentMode.UNIT_QUEUE &&
       ticket.status !== "CLOSED" &&
@@ -865,7 +875,9 @@ export default async function IncomingTicketsPage({
     attachments: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.attachments : [],
     vehicleUsage: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.vehicleUsage : null,
     canManageMaterials: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.canManageMaterials : false,
-    canManageVehicleUsage: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.canManageMaterials : false,
+    canManageVehicleUsage: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.canManageVehicleUsage : false,
+    arventoAvailable,
+    arventoMessage,
     parentTicketId: ticket.parentTicketId,
     ownershipCooldownActive: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.ownershipCooldownActive : false,
     ownershipCooldownMessage: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.ownershipCooldownMessage : null,
@@ -949,6 +961,7 @@ export default async function IncomingTicketsPage({
         basePath={incomingBasePath}
         selectedTicketId={selectedTicketId}
         showItActions
+        showApprovalActions
         variant="incoming"
         incomingFilterValue={incomingFilter}
       />

@@ -9,6 +9,7 @@ import { getLeaveManagerStatusSummary } from "@/lib/leave";
 import { getHedefSureOzeti } from "@/lib/hedef-sure";
 import { getPrimaryServiceTargetSummary, getTicketServiceTargetSummaries } from "@/lib/service-targets";
 import { buildApprovalProgress } from "@/lib/approval-chain";
+import { getGlobalAppSettings } from "@/lib/app-settings";
 import type { Prisma } from "@prisma/client";
 import { TicketAssignmentMode, TicketEventVisibility } from "@prisma/client";
 import { PageShell } from "@/components/ui/page-shell";
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 const REQUESTER_REOPEN_WINDOW_DAYS = 7;
+const REQUESTER_DELETE_WINDOW_HOURS = 8;
 const OUTGOING_TICKETS_PAGE_SIZE = 50;
 
 const requesterVisibleTimelineEventTypes = REQUESTER_VISIBLE_EVENT_TYPES;
@@ -42,17 +44,7 @@ export default async function TicketsPage({
     return <div className="text-sm text-muted-foreground">Bu alana erişim yetkiniz yok.</div>;
   }
 
-  const globalSettings = await prisma.appSettings.findUnique({
-    where: { key: "global" },
-    include: {
-      directorApprover: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-    },
-  });
+  const globalSettings = await getGlobalAppSettings();
 
   const outgoingWhere = {
     ...getOutgoingTicketWhere({
@@ -130,6 +122,11 @@ export default async function TicketsPage({
                 pauseOnWaiting: true,
               },
             },
+          },
+        },
+        childTickets: {
+          select: {
+            status: true,
           },
         },
       },
@@ -272,6 +269,11 @@ export default async function TicketsPage({
               },
             },
           },
+          childTickets: {
+            select: {
+              status: true,
+            },
+          },
           attachments: {
             select: {
               id: true,
@@ -362,6 +364,11 @@ export default async function TicketsPage({
               };
             };
           };
+        };
+      };
+      childTickets: {
+        select: {
+          status: true;
         };
       };
       leaveRequest: {
@@ -492,6 +499,24 @@ export default async function TicketsPage({
     return new Date() <= deadline;
   }
 
+  function canRequesterWithdrawTicket(ticket: { status: string }) {
+    return ticket.status === "NEW" || ticket.status === "ON_APPROVAL";
+  }
+
+  function canRequesterDeleteTicket(ticket: { status: string; createdAt: Date; childTickets: Array<{ status: string }> }) {
+    if (ticket.status !== "REJECTED") {
+      return false;
+    }
+
+    if (ticket.childTickets.some((child) => child.status !== "REJECTED" && child.status !== "CLOSED")) {
+      return false;
+    }
+
+    const deadline = new Date(ticket.createdAt);
+    deadline.setHours(deadline.getHours() + REQUESTER_DELETE_WINDOW_HOURS);
+    return new Date() <= deadline;
+  }
+
   return (
     <PageShell size="wide">
       <TicketListTable
@@ -543,6 +568,8 @@ export default async function TicketsPage({
           updates: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.updates : [],
           timeline: selectedTicketData && selectedTicket?.id === ticket.id ? selectedTicketData.timeline : [],
           canReopen: canRequesterReopenTicket(ticket),
+          canWithdraw: canRequesterWithdrawTicket(ticket),
+          canDelete: canRequesterDeleteTicket(ticket),
         }))}
         emptyMessage="Henüz kayıt açmadınız."
         assigneeLabel="Şu an sorumlu"

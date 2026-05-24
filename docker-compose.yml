@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: iticket-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: iticket_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d iticket_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: iticket-app
+    restart: unless-stopped
+    env_file:
+      - ./.env.docker
+    environment:
+      USERNAME: ${USERNAME}
+      USERDOMAIN: ${USERDOMAIN}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "2000:3000"
+
+volumes:
+  postgres_data:

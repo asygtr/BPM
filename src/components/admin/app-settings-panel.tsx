@@ -40,6 +40,8 @@ type EmailSettingsView = {
   activityRequesterHtmlTemplate: string;
   activityAssigneeSubjectTemplate: string;
   activityAssigneeHtmlTemplate: string;
+  sessionMaxAgeMinutes: number;
+  sessionUpdateAgeMinutes: number;
   requestCategoriesJson: string;
   serviceAreasJson: string;
   uiLabelsJson: string;
@@ -80,7 +82,7 @@ export function AppSettingsPanel({
           <div className="space-y-1">
             <h2 className="text-lg font-semibold text-foreground">Uygulama ayarları</h2>
             <p className="text-sm text-muted-foreground">
-              Bildirim maillerini ve gönderim şablonlarını bu alandan yönetin.
+              Oturum süresi, bildirim mailleri ve gönderim şablonlarını bu alandan yönetin.
             </p>
           </div>
         </div>
@@ -88,6 +90,39 @@ export function AppSettingsPanel({
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]">
         <form id="app-settings-form" action={saveAction} className="surface-1 space-y-5 rounded-[var(--radius-xl)] border p-6">
+          <section className="space-y-4 rounded-[var(--radius-lg)] border border-border/70 bg-background/60 p-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">Oturum ayarları</h3>
+              <p className="text-sm text-muted-foreground">
+                Kullanıcı oturumlarının toplam süresini ve etkin kullanımda ne sıklıkla yenileneceğini belirleyin.
+              </p>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Oturum süresi (dakika)">
+                <input
+                  type="number"
+                  name="sessionMaxAgeMinutes"
+                  min="5"
+                  step="5"
+                  defaultValue={String(emailSettings.sessionMaxAgeMinutes)}
+                  className="native-field"
+                />
+              </Field>
+
+              <Field label="Yenileme aralığı (dakika)">
+                <input
+                  type="number"
+                  name="sessionUpdateAgeMinutes"
+                  min="1"
+                  step="1"
+                  defaultValue={String(emailSettings.sessionUpdateAgeMinutes)}
+                  className="native-field"
+                />
+              </Field>
+            </div>
+          </section>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
               <h3 className="text-base font-semibold text-foreground">Mail gönderim ayarları</h3>

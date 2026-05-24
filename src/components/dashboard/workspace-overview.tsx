@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle, ArrowRight, CheckCircle2, Clock3, Radar, ShieldAlert } from "lucide-react";
+import { MotionCard, MotionGroup, MotionItem } from "@/components/motion-system";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -66,14 +67,15 @@ export function WorkspaceOverview({
 }) {
   return (
     <div className="grid gap-5">
-      <div className="grid gap-4 xl:grid-cols-4">
+      <MotionGroup className="grid gap-4 xl:grid-cols-4">
         {kpis.map((kpi) => (
           <KpiCard key={kpi.label} kpi={kpi} />
         ))}
-      </div>
+      </MotionGroup>
 
       <div className="grid gap-5 xl:grid-cols-[1.05fr_0.95fr]">
-        <Card className="border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
+        <MotionCard className="h-full">
+        <Card className="modern-surface h-full border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -84,28 +86,33 @@ export function WorkspaceOverview({
             </div>
           </CardHeader>
           <CardContent className="grid gap-3 md:grid-cols-3">
+            <MotionGroup className="grid gap-3 md:col-span-3 md:grid-cols-3">
             {actions.map((action) => (
-              <Link
-                key={action.label}
-                href={action.href}
-                className="interactive-panel motion-card rounded-3xl border border-border/70 bg-background/70 px-4 py-4 transition hover:border-primary/35 hover:bg-accent/50"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">{action.label}</p>
-                    <AnimatedValue className="mt-3 text-4xl font-semibold tracking-[-0.04em] text-foreground" value={action.value} />
-                    <p className="mt-2 text-sm leading-6 text-muted-foreground">{action.description}</p>
+              <MotionItem key={action.label}>
+                <Link
+                  href={action.href}
+                  className="interactive-panel motion-card modern-surface rounded-3xl border border-border/70 bg-background/70 px-4 py-4 transition hover:border-primary/35 hover:bg-accent/50"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">{action.label}</p>
+                      <AnimatedValue className="mt-3 text-4xl font-semibold tracking-[-0.04em] text-foreground" value={action.value} />
+                      <p className="mt-2 text-sm leading-6 text-muted-foreground">{action.description}</p>
+                    </div>
+                    <div className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl", getActionToneClass(action.tone))}>
+                      {action.tone === "amber" ? <Clock3 className="h-5 w-5" /> : action.tone === "emerald" ? <CheckCircle2 className="h-5 w-5" /> : <ArrowRight className="h-5 w-5" />}
+                    </div>
                   </div>
-                  <div className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl", getActionToneClass(action.tone))}>
-                    {action.tone === "amber" ? <Clock3 className="h-5 w-5" /> : action.tone === "emerald" ? <CheckCircle2 className="h-5 w-5" /> : <ArrowRight className="h-5 w-5" />}
-                  </div>
-                </div>
-              </Link>
+                </Link>
+              </MotionItem>
             ))}
+            </MotionGroup>
           </CardContent>
         </Card>
+        </MotionCard>
 
-        <Card className="border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
+        <MotionCard className="h-full" delay={0.04}>
+        <Card className="modern-surface h-full border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -119,10 +126,12 @@ export function WorkspaceOverview({
             <WorkloadBars items={workload} />
           </CardContent>
         </Card>
+        </MotionCard>
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[0.92fr_1.08fr]">
-        <Card className="border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
+        <MotionCard className="h-full">
+        <Card className="modern-surface h-full border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -138,26 +147,31 @@ export function WorkspaceOverview({
                 Bugün için kritik ya da uyarı seviyesinde iş görünmüyor.
               </div>
             ) : (
-              riskTickets.map((ticket) => (
-                <Link
-                  key={ticket.id}
-                  href={ticket.href}
-                  className="interactive-panel motion-card block rounded-2xl border border-border/70 bg-background/70 px-4 py-4 transition hover:border-primary/35 hover:bg-accent/50"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-foreground">{ticket.title}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{ticket.ticketNo}</p>
-                    </div>
-                    <Badge className={getRiskToneClass(ticket.tone)}>{ticket.dueLabel}</Badge>
-                  </div>
-                </Link>
-              ))
+              <MotionGroup className="space-y-3">
+                {riskTickets.map((ticket) => (
+                  <MotionItem key={ticket.id}>
+                    <Link
+                      href={ticket.href}
+                      className="interactive-panel motion-card modern-surface block rounded-2xl border border-border/70 bg-background/70 px-4 py-4 transition hover:border-primary/35 hover:bg-accent/50"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-foreground">{ticket.title}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">{ticket.ticketNo}</p>
+                        </div>
+                        <Badge className={getRiskToneClass(ticket.tone)}>{ticket.dueLabel}</Badge>
+                      </div>
+                    </Link>
+                  </MotionItem>
+                ))}
+              </MotionGroup>
             )}
           </CardContent>
         </Card>
+        </MotionCard>
 
-        <Card className="border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
+        <MotionCard className="h-full" delay={0.04}>
+        <Card className="modern-surface h-full border-border/70 bg-card/95 shadow-[var(--shadow-sm)]">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -173,32 +187,36 @@ export function WorkspaceOverview({
                 Son hareket bulunamadı.
               </div>
             ) : (
-              recentEvents.map((event, index) => (
-                <Link
-                  key={event.id}
-                  href={event.href}
-                  className="interactive-panel motion-card block rounded-2xl border border-border/70 bg-background/70 px-4 py-4 transition hover:border-primary/35 hover:bg-accent/50"
-                >
-                  <div className="grid grid-cols-[auto_1fr] gap-3">
-                    <div className="flex min-h-full flex-col items-center">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-card text-foreground">
-                        <span className="text-xs font-semibold">{index + 1}</span>
+              <MotionGroup className="space-y-3">
+                {recentEvents.map((event, index) => (
+                  <MotionItem key={event.id}>
+                    <Link
+                      href={event.href}
+                      className="interactive-panel motion-card modern-surface block rounded-2xl border border-border/70 bg-background/70 px-4 py-4 transition hover:border-primary/35 hover:bg-accent/50"
+                    >
+                      <div className="grid grid-cols-[auto_1fr] gap-3">
+                        <div className="flex min-h-full flex-col items-center">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-card text-foreground">
+                            <span className="text-xs font-semibold">{index + 1}</span>
+                          </div>
+                          {index < recentEvents.length - 1 ? <div className="mt-2 h-full min-h-7 w-px bg-border/80" /> : null}
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-foreground">{event.ticketNo} • {event.ticketTitle}</p>
+                            <p className="text-xs text-muted-foreground">{event.createdAtLabel}</p>
+                          </div>
+                          <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.summary}</p>
+                        </div>
                       </div>
-                      {index < recentEvents.length - 1 ? <div className="mt-2 h-full min-h-7 w-px bg-border/80" /> : null}
-                    </div>
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-semibold text-foreground">{event.ticketNo} • {event.ticketTitle}</p>
-                        <p className="text-xs text-muted-foreground">{event.createdAtLabel}</p>
-                      </div>
-                      <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.summary}</p>
-                    </div>
-                  </div>
-                </Link>
-              ))
+                    </Link>
+                  </MotionItem>
+                ))}
+              </MotionGroup>
             )}
           </CardContent>
         </Card>
+        </MotionCard>
       </div>
     </div>
   );
@@ -236,8 +254,9 @@ function AnimatedValue({ value, className }: { value: number; className?: string
 
 function KpiCard({ kpi }: { kpi: DashboardKpi }) {
   return (
-    <Link href={kpi.href} className="block">
-      <Card className="interactive-panel motion-card border-border/70 bg-card/95 shadow-[var(--shadow-sm)] transition hover:border-primary/35 hover:bg-card">
+    <MotionCard className="h-full">
+      <Link href={kpi.href} className="block h-full">
+      <Card className="interactive-panel motion-card modern-surface h-full border-border/70 bg-card/95 shadow-[var(--shadow-sm)] transition hover:border-primary/35 hover:bg-card">
         <CardContent className="space-y-4 p-5 pt-6">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-3">
@@ -250,11 +269,13 @@ function KpiCard({ kpi }: { kpi: DashboardKpi }) {
           <Sparkline points={kpi.points} tone={kpi.tone} label={`${kpi.label} son 7 gün grafiği`} />
         </CardContent>
       </Card>
-    </Link>
+      </Link>
+    </MotionCard>
   );
 }
 
 function Sparkline({ points, tone, label }: { points: number[]; tone: DashboardKpi["tone"]; label: string }) {
+  const prefersReducedMotion = useReducedMotion();
   const width = 220;
   const height = 56;
   const max = Math.max(...points, 1);
@@ -278,12 +299,24 @@ function Sparkline({ points, tone, label }: { points: number[]; tone: DashboardK
       aria-label={label}
     >
       <title>{label}</title>
-      <path d={path} fill="none" stroke={getToneStroke(tone)} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <motion.path
+        d={path}
+        fill="none"
+        stroke={getToneStroke(tone)}
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={prefersReducedMotion ? false : { pathLength: 0, opacity: 0.4 }}
+        whileInView={prefersReducedMotion ? undefined : { pathLength: 1, opacity: 1 }}
+        viewport={{ once: true, amount: 0.75 }}
+        transition={prefersReducedMotion ? undefined : { duration: 0.8, ease: [0.22, 0.72, 0, 1] }}
+      />
     </svg>
   );
 }
 
 function WorkloadBars({ items }: { items: DashboardWorkload[] }) {
+  const prefersReducedMotion = useReducedMotion();
   const max = Math.max(...items.map((item) => item.value), 1);
 
   return (
@@ -296,9 +329,10 @@ function WorkloadBars({ items }: { items: DashboardWorkload[] }) {
           </div>
           <div className="h-3 overflow-hidden rounded-full bg-background/90">
             <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${(item.value / max) * 100}%` }}
-              transition={{ duration: 0.55, delay: index * 0.06, ease: [0.22, 0.72, 0, 1] }}
+              initial={prefersReducedMotion ? false : { width: 0, opacity: 0.75 }}
+              whileInView={prefersReducedMotion ? undefined : { width: `${(item.value / max) * 100}%`, opacity: 1 }}
+              viewport={{ once: true, amount: 0.9 }}
+              transition={prefersReducedMotion ? undefined : { duration: 0.55, delay: index * 0.06, ease: [0.22, 0.72, 0, 1] }}
               className={cn("h-full rounded-full", item.colorClass)}
             />
           </div>

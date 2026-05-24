@@ -90,6 +90,8 @@ export type TicketListRow = {
   }[];
   timeline?: TicketTimelineEventInput[];
   canReopen?: boolean;
+  canWithdraw?: boolean;
+  canDelete?: boolean;
 };
 
 function formatTicketDate(date: Date) {
@@ -283,9 +285,11 @@ function TicketRequesterWorkspace({
                               {relationType ? ` • ${getDocumentRelationLabel(relationType)}` : ""}
                             </p>
                             <div className="mt-3">
-                              <Link href={`/documents/${document.id}`} target="_blank">
-                                <Button type="button" variant="outline" size="sm">Belgeyi görüntüle</Button>
-                              </Link>
+                              <Button asChild variant="outline" size="sm">
+                                <Link href={`/documents/${document.id}`} target="_blank">
+                                  Belgeyi görüntüle
+                                </Link>
+                              </Button>
                             </div>
                           </div>
                         );
@@ -303,9 +307,11 @@ function TicketRequesterWorkspace({
                           <p className="text-sm font-medium text-foreground">{attachment.name}</p>
                           <p className="mt-1 text-xs text-muted-foreground">{attachment.sizeLabel} • {attachment.createdAt}</p>
                           <div className="mt-3">
-                            <Link href={`/api/ticket-attachments/${attachment.id}`} target="_blank">
-                              <Button type="button" variant="outline" size="sm">Dosyayı indir</Button>
-                            </Link>
+                            <Button asChild variant="outline" size="sm">
+                              <Link href={`/api/ticket-attachments/${attachment.id}`} target="_blank">
+                                Dosyayı indir
+                              </Link>
+                            </Button>
                           </div>
                         </div>
                       ))}
@@ -424,7 +430,12 @@ function TicketRequesterWorkspace({
           )}
         </CollapsiblePanel>
 
-        <RequesterTicketActions ticketId={selectedRow.id} canReopen={selectedRow.canReopen} />
+        <RequesterTicketActions
+          ticketId={selectedRow.id}
+          canReopen={selectedRow.canReopen}
+          canWithdraw={selectedRow.canWithdraw}
+          canDelete={selectedRow.canDelete}
+        />
       </section>
     );
   }

@@ -1,10 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 
-export function useNotificationStream() {
-  const router = useRouter();
+export function useNotificationStream(onNotification: () => void | Promise<void>) {
 
   React.useEffect(() => {
     const maxRetryAttempts = 10;
@@ -21,7 +19,7 @@ export function useNotificationStream() {
 
       refreshTimeout = window.setTimeout(() => {
         refreshTimeout = null;
-        router.refresh();
+        void onNotification();
       }, 250);
     }
 
@@ -75,5 +73,5 @@ export function useNotificationStream() {
       }
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [router]);
+  }, [onNotification]);
 }

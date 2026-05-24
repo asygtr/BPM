@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { motion } from "framer-motion";
 import { signIn } from "next-auth/react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -48,39 +49,51 @@ export function SignInPanel({ authError }: SignInPanelProps) {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-md items-center px-4 py-10">
-      <Card className="w-full border-0 bg-card shadow-[var(--shadow-sm)]">
+    <motion.div
+      initial={{ opacity: 0, y: 18 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.42, ease: [0.22, 0.72, 0, 1] }}
+      className="mx-auto flex min-h-screen max-w-md items-center px-4 py-10"
+    >
+      <Card className="w-full border border-slate-200 bg-white text-slate-950 shadow-xl">
         <CardContent className="space-y-6 p-6 md:p-7">
-          {pageLevelError ? <p className="text-sm text-rose-600">{pageLevelError}</p> : null}
-          <div className="space-y-1">
-            <h1 className="text-xl font-semibold text-foreground">Giriş yap</h1>
+          {pageLevelError ? <p className="text-sm text-rose-700">{pageLevelError}</p> : null}
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <h1 className="text-2xl font-semibold tracking-[-0.03em] text-slate-950">Giriş yap</h1>
+            </div>
           </div>
 
           <form onSubmit={handleAdminSignIn} className="space-y-4">
             <div className="grid gap-3">
-              <label className="grid gap-1 text-sm text-foreground">
+              <label className="grid gap-1 text-sm font-medium text-slate-800">
                 <span>Kullanıcı adı veya e-posta</span>
                 <input
                   type="text"
                   value={adminUsername}
                   onChange={(event) => setAdminUsername(event.target.value)}
                   autoComplete="username"
-                  className="native-field h-11 bg-background px-3"
+                  className="h-11 w-full rounded-[var(--radius-md)] border border-slate-300 bg-white px-3 text-slate-950 outline-none transition focus:border-slate-500 focus:ring-2 focus:ring-slate-200"
                 />
               </label>
-              <label className="grid gap-1 text-sm text-foreground">
+              <label className="grid gap-1 text-sm font-medium text-slate-800">
                 <span>Şifre</span>
                 <input
                   type="password"
                   value={adminPassword}
                   onChange={(event) => setAdminPassword(event.target.value)}
                   autoComplete="current-password"
-                  className="native-field h-11 bg-background px-3"
+                  className="h-11 w-full rounded-[var(--radius-md)] border border-slate-300 bg-white px-3 text-slate-950 outline-none transition focus:border-slate-500 focus:ring-2 focus:ring-slate-200"
                 />
               </label>
             </div>
 
-            <Button type="submit" className="h-11 w-full gap-2" disabled={adminPending}>
+            <Button
+              type="submit"
+              variant="default"
+              className="h-11 w-full gap-2 border-emerald-300 bg-emerald-200 text-emerald-950 hover:bg-emerald-300"
+              disabled={adminPending}
+            >
               {adminPending ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -89,10 +102,10 @@ export function SignInPanel({ authError }: SignInPanelProps) {
               ) : "Giriş yap"}
             </Button>
 
-            {adminError ? <p className="text-sm text-rose-600">{adminError}</p> : null}
+            {adminError ? <p className="text-sm text-rose-700">{adminError}</p> : null}
           </form>
         </CardContent>
       </Card>
-    </div>
+    </motion.div>
   );
 }

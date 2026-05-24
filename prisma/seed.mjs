@@ -305,20 +305,6 @@ async function main() {
   await upsertIssueTemplates(hardwareGroup.id, hardwareTemplates);
   await upsertIssueTemplates(softwareGroup.id, softwareTemplates);
 
-  const defaultAssignee =
-    (await prisma.user.findUnique({
-      where: { email: process.env.ADMIN_EMAIL?.toLowerCase() ?? "" },
-      select: { id: true },
-    })) ??
-    (await prisma.user.findFirst({
-      where: {
-        isActive: true,
-        OR: [{ role: "ADMIN" }, { role: "UNIT_MANAGER" }],
-      },
-      select: { id: true },
-      orderBy: { createdAt: "asc" },
-    }));
-
   const allTemplates = await prisma.issueTemplate.findMany();
   await Promise.all(
     allTemplates.map((template) =>
@@ -326,7 +312,7 @@ async function main() {
         where: { id: template.id },
         data: {
           ...workflowTemplateMetaBySlug[template.slug],
-          defaultAssigneeId: defaultAssignee?.id ?? null,
+          defaultAssigneeId: null,
         },
       })
     )

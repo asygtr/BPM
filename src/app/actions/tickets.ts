@@ -1,11 +1,13 @@
 "use server";
 
+import { after } from "next/server";
 import { LeaveDuration, LeaveGateStatus, LeaveType, MaterialCategory, Prisma, RequestClass, TicketAssignmentMode, TicketBusinessStatus, TicketEventVisibility, TicketPriority, TicketRequestModel, TicketStatus, UserRole } from "@prisma/client";
 import Holidays from "date-holidays";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAuthSession } from "@/lib/auth-options";
 import { getArventoSettings, getArventoVehicleStatus } from "@/lib/arvento";
+import { getGlobalAppSettings } from "@/lib/app-settings";
 import { FILE_UPLOAD } from "@/lib/app-constants";
 import { requestClassLabels } from "@/lib/workflow";
 import { buildApprovalChain, resolveEffectiveApprovalChain } from "@/lib/approval-chain";
@@ -67,6 +69,7 @@ export type TicketActionState = {
 };
 
 const TICKET_REOPEN_WINDOW_DAYS = 7;
+const REQUESTER_DELETE_WINDOW_HOURS = 8;
 const MAX_TICKET_ATTACHMENTS = 5;
 const holidayCalendar = new Holidays("TR");
 const ticketMaterialSchema = z.object({
@@ -145,6 +148,12 @@ function enumerateDateRange(startDate: Date, endDate: Date) {
 function getReopenDeadline(closedAt: Date) {
   const deadline = new Date(closedAt);
   deadline.setDate(deadline.getDate() + TICKET_REOPEN_WINDOW_DAYS);
+  return deadline;
+}
+
+function getRequesterDeleteDeadline(createdAt: Date) {
+  const deadline = new Date(createdAt);
+  deadline.setHours(deadline.getHours() + REQUESTER_DELETE_WINDOW_HOURS);
   return deadline;
 }
 
@@ -277,6 +286,17 @@ export async function createTicketAction(
   const template = await prisma.issueTemplate.findUnique({
     where: { id: payload.data.issueTemplateId },
     include: {
+      defaultUnit: {
+        select: {
+          id: true,
+          name: true,
+          managerId: true,
+          members: {
+            where: { isActive: true },
+            select: { id: true },
+          },
+        },
+      },
       approvalSteps: {
         orderBy: { sortOrder: "asc" },
       },
@@ -291,8 +311,16 @@ export async function createTicketAction(
   }
 
     const requiresCustomIssue = template.slug.endsWith("diger");
-    const requiresTargetUnit = template.requestClass === "REQUEST" || template.requestClass === "TASK";
     const isLeaveRequest = template.slug === "izin-talebi";
+    const defaultTargetUnitId = template.defaultUnitId ?? null;
+    const normalizedTargetAssigneeId =
+      !isLeaveRequest && template.requestClass === RequestClass.TASK
+        ? payload.data.targetAssigneeId || null
+        : null;
+    const effectiveTargetUnitId = isLeaveRequest ? null : payload.data.targetUnitId || defaultTargetUnitId;
+    const requiresTargetUnit =
+      (template.requestClass === "REQUEST" || template.requestClass === "TASK") &&
+      !defaultTargetUnitId;
     const { intakeData, errorMessage: intakeError } = extractIntakeData(formData, template.intakeSchemaJson);
     const attachmentUploads = getActiveAttachmentUploads(formData);
 
@@ -405,19 +433,23 @@ export async function createTicketAction(
 
   const title = requiresCustomIssue ? payload.data.customIssueText ?? template.title : template.title;
 
-  const targetUnit = !isLeaveRequest && payload.data.targetUnitId
-    ? await prisma.unit.findUnique({
-        where: { id: payload.data.targetUnitId },
-        include: {
-          members: {
-            where: { isActive: true },
-            select: { id: true },
-          },
-        },
-      })
+  const targetUnit = !isLeaveRequest
+    ? (effectiveTargetUnitId && template.defaultUnit?.id === effectiveTargetUnitId
+        ? template.defaultUnit
+        : effectiveTargetUnitId
+          ? await prisma.unit.findUnique({
+              where: { id: effectiveTargetUnitId },
+              include: {
+                members: {
+                  where: { isActive: true },
+                  select: { id: true },
+                },
+              },
+            })
+          : null)
     : null;
 
-  if (!isLeaveRequest && payload.data.targetUnitId && !targetUnit) {
+  if (!isLeaveRequest && effectiveTargetUnitId && !targetUnit) {
     return {
       status: "error",
       message: "Seçilen departman bulunamadı.",
@@ -426,8 +458,8 @@ export async function createTicketAction(
 
   if (
     !isLeaveRequest &&
-    payload.data.targetAssigneeId &&
-    !targetUnit?.members.some((member) => member.id === payload.data.targetAssigneeId)
+    normalizedTargetAssigneeId &&
+    !targetUnit?.members.some((member) => member.id === normalizedTargetAssigneeId)
   ) {
     return {
       status: "error",
@@ -435,17 +467,7 @@ export async function createTicketAction(
     };
   }
 
-  const globalSettings = await prisma.appSettings.findUnique({
-    where: { key: "global" },
-    include: {
-      directorApprover: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-    },
-  });
+  const globalSettings = await getGlobalAppSettings();
 
   const [hrUnit, fallbackWorker] = await Promise.all([
     isLeaveRequest
@@ -510,17 +532,18 @@ export async function createTicketAction(
   });
   const assignmentMode = getAssignmentMode({
     isLeaveRequest,
-    targetUnitId: isLeaveRequest ? hrUnit?.id ?? null : payload.data.targetUnitId || null,
-    targetAssigneeId: payload.data.targetAssigneeId || null,
+    targetUnitId: isLeaveRequest ? hrUnit?.id ?? null : effectiveTargetUnitId,
+    targetAssigneeId: normalizedTargetAssigneeId,
   });
   const directTargetAssigneeId = isLeaveRequest
     ? null
-    : payload.data.targetAssigneeId || template.defaultAssigneeId || null;
+    : normalizedTargetAssigneeId || template.defaultAssigneeId || null;
   const targetAssigneeId =
     assignmentMode === TicketAssignmentMode.DIRECT
       ? directTargetAssigneeId || targetUnit?.managerId || fallbackWorker?.id || null
       : null;
-  const effectiveApprovalChain = template.requiresApproval
+  const templateAllowsApproval = template.requiresApproval && template.requestClass !== RequestClass.INCIDENT;
+  const effectiveApprovalChain = templateAllowsApproval
     ? resolveEffectiveApprovalChain({
         availableChain: approvalChain,
         configuredRoles: template.approvalSteps.map((step) => step.role),
@@ -568,7 +591,7 @@ export async function createTicketAction(
         originalRequesterId: actor.id,
         assigneeId: finalAssigneeId,
         targetAssigneeId,
-        targetUnitId: isLeaveRequest ? hrUnit?.id ?? null : payload.data.targetUnitId || null,
+        targetUnitId: isLeaveRequest ? hrUnit?.id ?? null : effectiveTargetUnitId,
         issueGroupId: payload.data.issueGroupId,
         issueTemplateId: payload.data.issueTemplateId,
         customIssueText: requiresCustomIssue ? payload.data.customIssueText : null,
@@ -628,7 +651,7 @@ export async function createTicketAction(
           slug: template.slug,
           title: template.title,
           requestClass: template.requestClass,
-          requiresApproval: template.requiresApproval,
+          requiresApproval: templateAllowsApproval,
           defaultWorkflowDefinitionId: template.defaultWorkflowDefinitionId,
           discoveryRequired: template.discoveryRequired,
           intakeSchemaJson: template.intakeSchemaJson,
@@ -638,7 +661,7 @@ export async function createTicketAction(
       await createTicketServiceTargets(tx, {
         ticketId: createdTicket.id,
         startedAt: createdTicket.createdAt,
-        targetUnitId: isLeaveRequest ? hrUnit?.id ?? null : payload.data.targetUnitId || null,
+        targetUnitId: isLeaveRequest ? hrUnit?.id ?? null : effectiveTargetUnitId,
         issueTemplateId: payload.data.issueTemplateId,
         requestClass: template.requestClass,
         priority: payload.data.priority,
@@ -712,33 +735,37 @@ export async function createTicketAction(
   revalidateTicketPages();
 
   if (requester.email || (finalAssignee?.isActive && finalAssignee.email)) {
-    try {
-      await sendTicketCreatedNotification({
-        ticketNo: ticketNoForMessage,
-        title,
-        priority: payload.data.priority,
-        status: initialStatus,
-        assignee:
-          finalAssignee?.isActive && finalAssignee.email
-            ? {
-                fullName: finalAssignee.fullName,
-                email: finalAssignee.email,
-              }
-            : null,
-        requester: {
-          fullName: requester.fullName,
-          email: requester.email,
-        },
-        targetUnitName: isLeaveRequest ? hrUnit?.name : targetUnit?.name,
-        requiresApproval,
-      });
-    } catch (error) {
-      console.error("Ticket notification email failed", {
-        ticketNo: ticketNoForMessage,
-        assigneeId: finalAssignee?.id ?? null,
-        error,
-      });
-    }
+    const notificationPayload = {
+      ticketNo: ticketNoForMessage,
+      title,
+      priority: payload.data.priority,
+      status: initialStatus,
+      assignee:
+        finalAssignee?.isActive && finalAssignee.email
+          ? {
+              fullName: finalAssignee.fullName,
+              email: finalAssignee.email,
+            }
+          : null,
+      requester: {
+        fullName: requester.fullName,
+        email: requester.email,
+      },
+      targetUnitName: isLeaveRequest ? hrUnit?.name : targetUnit?.name,
+      requiresApproval,
+    } as const;
+
+    after(async () => {
+      try {
+        await sendTicketCreatedNotification(notificationPayload);
+      } catch (error) {
+        console.error("Ticket notification email failed", {
+          ticketNo: ticketNoForMessage,
+          assigneeId: finalAssignee?.id ?? null,
+          error,
+        });
+      }
+    });
   }
 
   const createdForAnotherUser = actor.id !== payload.data.requesterId;
@@ -832,6 +859,14 @@ export async function delegateTicketToUnitsAction(
 
 export async function reopenTicketByRequesterFormAction(formData: FormData): Promise<void> {
   await reopenTicketByRequester(formData);
+}
+
+export async function withdrawTicketByRequesterFormAction(formData: FormData): Promise<void> {
+  await withdrawTicketByRequester(formData);
+}
+
+export async function deleteTicketByRequesterFormAction(formData: FormData): Promise<void> {
+  await deleteTicketByRequester(formData);
 }
 
 export async function addTicketUpdateAction(
@@ -1006,17 +1041,7 @@ async function approveTicketByUnitManager(formData: FormData): Promise<TicketAct
     };
   }
 
-  const globalSettings = await prisma.appSettings.findUnique({
-    where: { key: "global" },
-    include: {
-      directorApprover: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-    },
-  });
+  const globalSettings = await getGlobalAppSettings();
 
   const approvalChain = buildApprovalChain({
     requesterId: ticket.requester.id,
@@ -2345,6 +2370,229 @@ async function reopenTicketByRequester(formData: FormData): Promise<TicketAction
   return {
     status: "success",
     message: "Talep yeniden açıldı ve tekrar işleme alındı.",
+  };
+}
+
+async function withdrawTicketByRequester(formData: FormData): Promise<TicketActionState> {
+  const ticketId = (formData.get("ticketId") as string | null)?.trim() ?? "";
+
+  if (!ticketId) {
+    return {
+      status: "error",
+      message: "Talep seçilmedi.",
+    };
+  }
+
+  const session = await getAuthSession();
+  const requesterId = session?.user?.id;
+
+  if (!requesterId) {
+    return {
+      status: "error",
+      message: "Oturum bulunamadı.",
+    };
+  }
+
+  const ticket = await prisma.ticket.findUnique({
+    where: { id: ticketId },
+    select: {
+      id: true,
+      ticketNo: true,
+      requesterId: true,
+      status: true,
+      targetUnitId: true,
+      assigneeId: true,
+      childTickets: {
+        select: {
+          id: true,
+          status: true,
+        },
+      },
+    },
+  });
+
+  if (!ticket) {
+    return {
+      status: "error",
+      message: "Talep bulunamadı.",
+    };
+  }
+
+  if (ticket.requesterId !== requesterId) {
+    return {
+      status: "error",
+      message: "Sadece kendi talebinizi geri çekebilirsiniz.",
+    };
+  }
+
+  if (!(ticket.status === TicketStatus.NEW || ticket.status === TicketStatus.ON_APPROVAL)) {
+    return {
+      status: "error",
+      message: "Sadece yeni veya onay bekleyen talepler geri çekilebilir.",
+    };
+  }
+
+  if (ticket.childTickets.some((child) => child.status !== TicketStatus.REJECTED && child.status !== TicketStatus.CLOSED)) {
+    return {
+      status: "error",
+      message: "Alt taleplere ayrılmış kayıt geri çekilemez.",
+    };
+  }
+
+  const requester = await prisma.user.findUnique({
+    where: { id: requesterId },
+    select: { fullName: true },
+  });
+
+  const operationNote = "Talep sahibi tarafından geri çekildi.";
+
+  await prisma.$transaction(async (tx) => {
+    await tx.ticket.update({
+      where: { id: ticketId },
+      data: {
+        status: TicketStatus.REJECTED,
+        resolvedAt: null,
+        events: {
+          create: {
+            actorId: requesterId,
+            type: "TICKET_REJECTED",
+            decisionKey: "requester_withdrew",
+            fromStatus: ticket.status,
+            toStatus: TicketStatus.REJECTED,
+            note: operationNote,
+            visibility: TicketEventVisibility.PUBLIC,
+          },
+        },
+        comments: {
+          create: {
+            authorId: requesterId,
+            body: operationNote,
+            isInternal: false,
+          },
+        },
+      },
+    });
+
+    await cancelRemainingTicketSteps(tx, {
+      ticketId,
+      note: operationNote,
+    });
+    await cancelTicketServiceTargets(tx, ticketId);
+  });
+
+  revalidateTicketPages();
+
+  try {
+    await notifyTicketParticipants({
+      ticketId,
+      actorName: requester?.fullName ?? "Sistem",
+      summary: operationNote,
+    });
+  } catch (error) {
+    console.error("Ticket withdraw notification email failed", { ticketId, requesterId, error });
+  }
+
+  return {
+    status: "success",
+    message: `${ticket.ticketNo} geri çekildi.`,
+  };
+}
+
+async function deleteTicketByRequester(formData: FormData): Promise<TicketActionState> {
+  const ticketId = (formData.get("ticketId") as string | null)?.trim() ?? "";
+
+  if (!ticketId) {
+    return {
+      status: "error",
+      message: "Talep seçilmedi.",
+    };
+  }
+
+  const session = await getAuthSession();
+  const requesterId = session?.user?.id;
+
+  if (!requesterId) {
+    return {
+      status: "error",
+      message: "Oturum bulunamadı.",
+    };
+  }
+
+  const ticket = await prisma.ticket.findUnique({
+    where: { id: ticketId },
+    select: {
+      id: true,
+      ticketNo: true,
+      requesterId: true,
+      status: true,
+      createdAt: true,
+      childTickets: {
+        select: {
+          id: true,
+          status: true,
+        },
+      },
+    },
+  });
+
+  if (!ticket) {
+    return {
+      status: "error",
+      message: "Talep bulunamadı.",
+    };
+  }
+
+  if (ticket.requesterId !== requesterId) {
+    return {
+      status: "error",
+      message: "Sadece kendi talebinizi silebilirsiniz.",
+    };
+  }
+
+  if (
+    ticket.status !== TicketStatus.NEW &&
+    ticket.status !== TicketStatus.ON_APPROVAL &&
+    ticket.status !== TicketStatus.REJECTED
+  ) {
+    return {
+      status: "error",
+      message: "Sadece erken aşamadaki veya geri çekilmiş talepler silinebilir.",
+    };
+  }
+
+  if (ticket.childTickets.some((child) => child.status !== TicketStatus.REJECTED && child.status !== TicketStatus.CLOSED)) {
+    return {
+      status: "error",
+      message: "Alt taleplere ayrılmış kayıt silinemez.",
+    };
+  }
+
+  const deleteDeadline = getRequesterDeleteDeadline(ticket.createdAt);
+  if (new Date() > deleteDeadline) {
+    const deadlineLabel = new Intl.DateTimeFormat("tr-TR", {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "Europe/Istanbul",
+    }).format(deleteDeadline);
+
+    return {
+      status: "error",
+      message: `Kayıt yalnızca ilk ${REQUESTER_DELETE_WINDOW_HOURS} saat içinde silinebilir. Son süre: ${deadlineLabel}.`,
+    };
+  }
+
+  await prisma.ticket.delete({
+    where: { id: ticketId },
+  });
+
+  revalidateTicketPages();
+
+  return {
+    status: "success",
+    message: `${ticket.ticketNo} kalıcı olarak silindi.`,
   };
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { Sidebar } from "@/components/sidebar";
 import { Header } from "@/components/header";
 import { MotionWrapper } from "@/components/motion-wrapper";
@@ -34,7 +35,28 @@ export function AppShellFrame({
   hasAdminAccess: boolean;
 }) {
   const { collapsed } = useAppShell();
-  useNotificationStream();
+  const [liveNotifications, setLiveNotifications] = React.useState(notifications);
+
+  React.useEffect(() => {
+    setLiveNotifications(notifications);
+  }, [notifications]);
+
+  const refreshNotifications = React.useCallback(async () => {
+    const response = await fetch("/api/notifications", {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+
+    if (!response.ok) {
+      return;
+    }
+
+    const payload = (await response.json()) as { notifications?: HeaderNotification[] };
+    setLiveNotifications(payload.notifications ?? []);
+  }, []);
+
+  useNotificationStream(refreshNotifications);
 
   return (
     <div
@@ -52,9 +74,9 @@ export function AppShellFrame({
         "[--shell-main-left:0rem]"
       )}
     >
-      <Sidebar currentUser={{ ...currentUser, unitName: currentUser.unit?.name ?? null }} notifications={notifications} hasAdminAccess={hasAdminAccess} />
+      <Sidebar currentUser={{ ...currentUser, unitName: currentUser.unit?.name ?? null }} notifications={liveNotifications} hasAdminAccess={hasAdminAccess} />
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <Header currentUser={{ ...currentUser, unitName: currentUser.unit?.name ?? null }} notifications={notifications} />
+        <Header currentUser={{ ...currentUser, unitName: currentUser.unit?.name ?? null }} notifications={liveNotifications} />
         <main
           className="relative min-w-0 flex-1 overflow-x-hidden pb-8 pt-18 transition-[padding,width] duration-[var(--motion-base)] ease-[var(--ease-emphasized)]"
           style={{ paddingLeft: "var(--shell-main-left)" }}
